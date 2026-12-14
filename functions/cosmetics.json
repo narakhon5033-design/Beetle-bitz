@@ -1,0 +1,25 @@
+{
+  "skins": {
+    "night": "R",
+    "tiger": "R",
+    "sakura": "R",
+    "silver": "SR",
+    "ruby": "SR",
+    "jade": "SR",
+    "lava": "SR",
+    "gold": "SSR",
+    "albino": "SSR"
+  },
+  "decor": {
+    "fern": "N",
+    "stone": "N",
+    "leaf": "N",
+    "moss": "N",
+    "mush": "R",
+    "flower": "R",
+    "lantern": "R",
+    "crystal": "SR",
+    "bonsai": "SR",
+    "goldlog": "SSR"
+  }
+}

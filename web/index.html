@@ -2,7 +2,7 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Beetle Bitz</title>
 <meta name="claude:search" content="Beetle Bitz is a Thai pixel-art beetle raising game. Raise larvae with different foods, watch them pupate into rhinoceros and stag beetles, train them and fight 3-on-3 slot-reel battles with elemental weaknesses. It adds daily rewards, a capsule gacha for cosmetic skins and tank decor, dungeons, raid bosses, item trading and friend chat. Fallen beetles go into an encyclopedia. Like a virtual pet crossed with an arcade card battler.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -185,6 +185,9 @@ select{font:16px "Sarabun";padding:10px;border-radius:6px;border:2px solid var(-
 label{display:block;font-size:14px;color:var(--mute)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
+<!-- beetle-platform -->
+<script src="platform/config.js"></script>
+<script src="platform/bridge.js"></script>
 </head>
 <body>
 <header class="top">
@@ -915,6 +918,7 @@ function boot(){let had=false;try{const t=localStorage.getItem(KEY);if(t){S=Obje
  setInterval(()=>{if(!busy)render()},500);
  setInterval(save,3000);addEventListener('pagehide',save);document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
  let lastF=0;const anim=t=>{if(t-lastF>140&&tab==='farm'){lastF=t;const cv=$('#scene');if(cv){const c=S.tanks[sel];if(c)c.slot=sel;drawScene(cv,c,t)}}requestAnimationFrame(anim)};requestAnimationFrame(anim)}
+window.BeetleGame={grant(items){for(const it of items)grant(it);save();render(true)},name:it=>itemName(it),save:()=>{save()},state:()=>S};
 boot();
 }
 </script>
