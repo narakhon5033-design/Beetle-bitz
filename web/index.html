@@ -65,7 +65,7 @@ main{max-width:1240px;margin:0 auto;padding:16px}
 .bar.blue .track i{background:var(--blue)}
 .bar.amber .track i{background:var(--amber)}
 .bar.fuzzy .track i{background:repeating-linear-gradient(90deg,#8cc152 0 4px,#5d8a34 4px 8px)}
-.bar.moist .track::after{content:"";position:absolute;left:40%;width:35%;top:0;bottom:0;border-left:2px dashed #fff7;border-right:2px dashed #fff7}
+.bar.moist .track::after{content:"";position:absolute;left:var(--lo,40%);width:var(--w,35%);top:0;bottom:0;border-left:2px dashed #fff7;border-right:2px dashed #fff7}
 .acts{display:flex;flex-wrap:wrap;gap:8px}
 .acts h3{width:100%;font-size:15px;color:var(--mute);font-weight:400}
 .note{font-size:14px;color:var(--mute)}
@@ -201,8 +201,14 @@ label{display:block;font-size:14px;color:var(--mute)}
 .avrow button{min-height:34px;padding:0}
 .avrow b{text-align:center;font:600 14px "Kanit"}
 .sw{display:inline-block;width:40px;height:18px;border:2px solid #000;border-radius:4px;vertical-align:middle}
-#backW{position:fixed;left:12px;bottom:12px;z-index:15}
-#backW[hidden]{display:none}
+nav[hidden]{display:none}
+nav .chip{align-self:center}
+.tribes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media(max-width:560px){.tribes{grid-template-columns:minmax(0,1fr)}}
+.tribes .card{padding:8px;gap:4px}
+.tribes .card p{font-size:12px}
+.lines{display:flex;flex-wrap:wrap;gap:4px}
+.lines button{min-height:36px;padding:4px 8px;font-size:13px}
 @media(max-width:600px){.toasts{bottom:68px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -223,7 +229,7 @@ label{display:block;font-size:14px;color:var(--mute)}
 <main id="view"><p class="empty">กำลังโหลดฟาร์ม...</p></main>
 <div id="modal" hidden></div>
 <div class="toasts" id="toasts"></div>
-<button id="backW" class="hot" data-a="tab" data-v="world" hidden>กลับไปเดินในโลก</button>
+
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -276,6 +282,55 @@ for(const k in DECOR)if(DECOR[k].r!=='N')POOL[DECOR[k].r].push({t:'decor',k});fo
 const LOGIN=[{coins:150},{tickets:1},{gems:20},{tickets:1},{coins:300},{gems:30},{tickets:3,coupon:1}];
 const QP={feed:['เติมอาหารให้หนอน',3,{coins:60}],mist:['พ่นน้ำให้ตู้',3,{coins:40}],jelly:['ให้เยลลี่ด้วงโต',3,{coins:50}],train:['ฝึกด้วง',2,{coins:80}],win:['ชนะในสังเวียน',1,{coins:100}],pvp:['ดวลกับผู้เล่นอื่น',1,{gems:10}],visit:['เยี่ยมฟาร์มเพื่อน',1,{coins:50}],gacha:['หมุนกาชา',1,{coins:50}],decor:['แต่งตู้',1,{coins:40}]};
 
+/* ---------- tribes, lines and the new raisable species ---------- */
+Object.assign(SP,{
+ hm:{g:'mantis',n:'ตั๊กแตนตำข้าวใหญ่',t:'mantis',el:'wood',hp:92,atk:29,def:17,spd:24,pref:'kinshi',life:5,gr:1.05,hum:[30,75],mm:[60,100],price:90,col:'#4a9a3a',ely:'#7ab84e',horn:'#4a9a3a',sk:{n:'ฟันเคียวคู่',fx:'double'},d:'ตั๊กแตนตำข้าวตัวโตของเอเชีย กินจุ โตไว ขาหน้าแรงมาก เลี้ยงง่ายสำหรับมือใหม่'},
+ om:{g:'mantis',n:'ตั๊กแตนตำข้าวกล้วยไม้',t:'mantis',el:'water',hp:86,atk:27,def:16,spd:27,pref:'soil',life:5,gr:.95,hum:[45,85],mm:[25,70],price:180,col:'#f2dde8',ely:'#faf0f6',horn:'#e6b4cc',sk:{n:'ซุ่มกลีบดอก',fx:'stun'},d:'พรางตัวเป็นดอกกล้วยไม้ ชอบเหยื่อที่บินได้ ต้องการความชื้นสูงตอนลอกคราบ'},
+ gm:{g:'mantis',n:'ตั๊กแตนตำข้าวผี',t:'mantis',el:'earth',hp:90,atk:26,def:19,spd:25,pref:'soil',life:5,gr:1,hum:[30,70],mm:[40,50],price:130,col:'#6a5030',ely:'#8a6a3a',horn:'#5a4026',sk:{n:'เงาใบไม้แห้ง',fx:'defdown'},d:'หน้าตาเหมือนใบไม้แห้ง ไม่ชอบที่แฉะ อยู่รวมกันได้ดีในธรรมชาติ'},
+ ws:{g:'spider',n:'แมงมุมพเนจร',t:'spider',el:'fire',hp:88,atk:28,def:17,spd:25,pref:'soil',life:6,gr:.85,hum:[40,80],mm:[17,48],price:120,col:'#6a5038',ely:'#7a5a3a',horn:'#5a4430',fang:'#c0392b',sk:{n:'พิษพเนจร',fx:'bleed'},d:'นักล่าเดินเร่ร่อนไม่ชักใย ว่องไวและพิษแรง ต้องปิดตู้ให้แน่น'},
+ tr:{g:'spider',n:'แมงมุมทารันทูล่า',t:'spider',el:'earth',hp:112,atk:24,def:23,spd:14,pref:'wood',life:14,gr:.55,hum:[35,75],mm:[50,90],price:200,col:'#2a2220',ely:'#3a2a24',horn:'#2a2220',sk:{n:'สะบัดขนคัน',fx:'all'},d:'ตัวใหญ่ ขนเยอะ โตช้ามากแต่อายุยืนที่สุด ลอกคราบบ่อยตอนเด็ก'},
+ ns:{g:'spider',n:'แมงมุมกล้วย',t:'spider',el:'metal',hp:84,atk:25,def:16,spd:24,pref:'kinshi',life:5,gr:1,hum:[40,85],mm:[20,50],price:70,col:'#d8d0b8',ely:'#d8b030',horn:'#1a1410',sk:{n:'ใยทองพันเหยื่อ',fx:'drain'},d:'แมงมุมใยทองที่ชักใยตามสวนกล้วย ชอบเหยื่อบินติดใย ราคาถูก'},
+ hs:{g:'scorp',n:'แมงป่องช้าง',t:'scorp',el:'water',hp:108,atk:26,def:26,spd:13,pref:'wood',life:12,gr:.65,hum:[55,90],mm:[70,130],price:150,col:'#1a2030',ely:'#22283a',horn:'#1a2030',sk:{n:'คีมยักษ์บีบ',fx:'heavy'},d:'แมงป่องป่าตัวดำเงา คีมใหญ่ พิษอ่อน ชอบดินชื้นมาก อายุยืน'},
+ ds:{g:'scorp',n:'แมงป่องทะเลทราย',t:'scorp',el:'fire',hp:94,atk:28,def:22,spd:18,pref:'soil',life:10,gr:.75,hum:[8,50],mm:[60,110],price:140,col:'#d8b060',ely:'#c8a050',horn:'#c8a050',sk:{n:'เหล็กในทะเลทราย',fx:'pierce'},d:'คีมเรียวหางหนา ต้องอยู่ที่แห้ง พ่นน้ำมากไปจะป่วย'},
+ ks:{g:'scorp',n:'แมงป่องกระจาน',t:'scorp',el:'wood',hp:76,atk:23,def:18,spd:27,pref:'kinshi',life:8,gr:.9,hum:[45,85],mm:[22,30],price:60,col:'#7a4a2a',ely:'#8a5a34',horn:'#6a3e22',sk:{n:'จิ๋วแต่แสบ',fx:'multi'},d:'แมงป่องจิ๋วชนิดใหม่ที่พบใต้ก้อนหินในอุทยานแก่งกระจาน ตัวเล็กแต่เร็ว'},
+ vt:{g:'wasp',n:'ต่อหัวเสือ',t:'wasp',el:'fire',hp:84,atk:29,def:16,spd:27,pref:'kinshi',life:4,gr:1.1,hum:[30,75],mm:[20,30],price:130,col:'#3a2418',ely:'#d89a20',horn:'#c87a2a',head:'#d0862a',sk:{n:'ต่อยรัว',fx:'double'},d:'ต่อตัวใหญ่หัวสีส้ม ตัวอ่อนกินเนื้อแมลงบดที่ป้อนให้ ตัวเต็มวัยอายุสั้น'},
+ yj:{g:'wasp',n:'ต่อเยลโล่แจ็คเก็ต',t:'wasp',el:'metal',hp:80,atk:25,def:16,spd:29,pref:'soil',life:3,gr:1.15,hum:[30,75],mm:[10,16],price:70,col:'#1a1612',ely:'#f0c818',horn:'#1a1612',head:'#e8c020',sk:{n:'ฝูงรุมต่อย',fx:'multi'},d:'ต่อลายเหลืองดำตัวเล็ก เร็วที่สุดในเกม โตไวแต่อายุสั้นมาก'},
+ xb:{g:'bee',n:'แมลงภู่',t:'bee',el:'earth',hp:92,atk:24,def:22,spd:22,pref:'soil',life:6,gr:1,hum:[25,70],mm:[20,30],price:90,col:'#1a1a22',ely:'#22222c',horn:'#1a1a22',wing:'#6a6a9a',sk:{n:'เจาะทะลวง',fx:'pierce'},d:'ผึ้งเจาะไม้ตัวดำปีกสีม่วงคราม ตัวอ่อนกินก้อนเกสรผสมน้ำหวาน นิสัยไม่ดุ'}});
+SPK.splice(0,SPK.length,...Object.keys(SP));
+for(const k of SPK){const s=SP[k];s.g=s.g||'beetle';s.gr=s.gr||1;s.hum=s.hum||[25,82]}
+const TRIBES={insecta:{n:'Insecta',th:'เผ่าแมลง',d:'6 ขา เปลือกแข็ง สมดุลทุกด้าน มีท่าพิเศษหลากหลาย'},archana:{n:'Archana',th:'เผ่าแมง',d:'8 ขา ทุกการโจมตีติดพิษอ่อน ๆ (เสีย 3% ของ HP สูงสุดอีก 2 ตา) แลกกับค่าพลังพื้นฐานต่ำกว่าเล็กน้อย'},hymenopta:{n:'Hymenopta',th:'เผ่าปีกบาง',d:'ปีกบาง 2 คู่ เร็วที่สุด ตัวเล็กเลือดน้อย โตไวแต่อายุสั้น'}};
+const LINES={beetlezer:{n:'Beetlezer',th:'สายด้วงกว่าง',tribe:'insecta',sp:['jp','sg','cc','hc','nt'],start:'sg'},stagbeetlezer:{n:'Stagbeetlezer',th:'สายด้วงคีม',tribe:'insecta',sp:['gf','kt','fl','sm'],start:'fl'},mantiszer:{n:'Mantiszer',th:'สายตั๊กแตนตำข้าว',tribe:'insecta',sp:['hm','om','gm'],start:'hm'},
+ spiderzer:{n:'Spiderzer',th:'สายแมงมุม',tribe:'archana',sp:['ws','tr','ns'],start:'ns'},scorpizer:{n:'Scorpizer',th:'สายแมงป่อง',tribe:'archana',sp:['hs','ds','ks'],start:'ks'},
+ waspzer:{n:'Waspzer',th:'สายต่อ',tribe:'hymenopta',sp:['vt','yj'],start:'yj'},beezer:{n:'Beezer',th:'สายผึ้งภู่',tribe:'hymenopta',sp:['xb'],start:'xb'}};
+const LINEK=Object.keys(LINES);
+const lineOf=k=>LINEK.find(l=>LINES[l].sp.includes(k));
+const tribeOf=k=>{const l=lineOf(k);return l?LINES[l].tribe:''};
+const priceOf=k=>Math.round(SP[k].price*(S&&S.line&&LINES[S.line]&&LINES[S.line].sp.includes(k)?.8:1));
+/* each group keeps the same 4 food roles: soil=HP, wood=DEF, kinshi=ATK, protein=grows fast but risky */
+const GR={
+ beetle:{meta:'full',juv:'หนอน',adult:'ด้วง',bed:'ดิน',foodBar:'อาหารในดิน',dirt:'ขี้หนอน/สกปรก',heat:'ความร้อนดิน',feedT:'เติมอาหารลงดิน',clean:'เปลี่ยนดินใหม่',dig:'ขุดดูหนอน',adultFood:'ให้เยลลี่',hungry:'หิว ให้เยลลี่',
+  note:'อาหารแต่ละแบบปั้นค่าพลังตอนโต: ดินใบไม้ = HP · ไม้ผุ = DEF · เชื้อเห็ด = ATK · ปุ๋ยโปรตีน = โตไว ATK+ แต่ทำให้ดินร้อน ยิ่งดูแลดี ด้วงยิ่งเกรดสูง',food:FOOD},
+ mantis:{meta:'molt',juv:'ตัวอ่อน',adult:'ตั๊กแตนตำข้าว',bed:'วัสดุรองพื้น',foodBar:'เหยื่อที่เตรียมไว้',dirt:'ขี้/ซากเหยื่อ',heat:'เหยื่อเป็นเดินในตู้',feedT:'ปล่อยเหยื่อเป็น',clean:'ทำความสะอาดตู้',dig:'จับขึ้นมาชั่ง',adultFood:'ให้แมลงวัน',hungry:'หิว ให้เหยื่อ',
+  note:'ตั๊กแตนตำข้าวไม่มีระยะดักแด้ ตัวอ่อนลอกคราบ 5 ครั้งจนมีปีก ระหว่างลอกคราบจะไม่กิน ห้ามปล่อยเหยื่อเป็นค้างในตู้เพราะอาจกัดตอนตัวนิ่ม และต้องชื้นพอไม่งั้นคราบติด · แมลงวัน = HP · แมลงสาบดูเบีย = DEF · จิ้งหรีด = ATK · หนอนนก = โตไวแต่ไขมันสูง',
+  food:{soil:{n:'แมลงวันบ้าน',price:6,grow:1,d:'เหยื่อบินได้ ปลอดภัย เสริม HP'},wood:{n:'แมลงสาบดูเบีย',price:7,grow:.9,d:'เปลือกหนา เสริม DEF'},kinshi:{n:'จิ้งหรีด',price:10,grow:1.1,d:'โปรตีนสูง เสริม ATK'},protein:{n:'หนอนนก',price:12,grow:1.4,d:'โตไวแต่เหลือค้างในตู้ง่าย'}}},
+ spider:{meta:'molt',juv:'ลูกแมงมุม',adult:'แมงมุม',bed:'ขุยมะพร้าว',foodBar:'เหยื่อที่เตรียมไว้',dirt:'ขี้/ซากเหยื่อ',heat:'เหยื่อเป็นเดินในตู้',feedT:'ปล่อยเหยื่อเป็น',clean:'เก็บซากเหยื่อ',dig:'จับขึ้นมาชั่ง',adultFood:'ให้จิ้งหรีด',hungry:'หิว ให้เหยื่อ',
+  note:'แมงมุมโตด้วยการลอกคราบ 5 ครั้ง ช่วงก่อนลอกจะหยุดกินและนอนหงาย ห้ามให้เหยื่อเป็นตอนนั้นเพราะจิ้งหรีดกัดตัวที่นิ่มได้ · จิ้งหรีด = HP · แมลงสาบดูเบีย = DEF · แมลงวัน = ATK · ซุปเปอร์เวิร์ม = โตไวแต่กัดได้',
+  food:{soil:{n:'จิ้งหรีด',price:8,grow:1,d:'อาหารหลัก เสริม HP'},wood:{n:'แมลงสาบดูเบีย',price:7,grow:.9,d:'ไม่ปีนไม่ส่งเสียง เสริม DEF'},kinshi:{n:'แมลงวัน',price:6,grow:1.05,d:'เหยื่อติดใย เสริม ATK'},protein:{n:'ซุปเปอร์เวิร์ม',price:13,grow:1.4,d:'อ้วนโตไว แต่กัดเจ้าของตู้ได้'}}},
+ scorp:{meta:'molt',juv:'ลูกแมงป่อง',adult:'แมงป่อง',bed:'ดินทราย',foodBar:'เหยื่อที่เตรียมไว้',dirt:'ขี้/ซากเหยื่อ',heat:'เหยื่อเป็นเดินในตู้',feedT:'ปล่อยเหยื่อเป็น',clean:'เก็บซากเหยื่อ',dig:'พลิกหินดู',adultFood:'ให้จิ้งหรีด',hungry:'หิว ให้เหยื่อ',
+  note:'ลูกแมงป่องขี่หลังแม่จนลอกคราบแรก แล้วลอกคราบอีกหลายครั้งจนโต ใช้เวลานานแต่อายุยืน แต่ละชนิดต้องการความชื้นต่างกันมาก · จิ้งหรีด = HP · แมลงสาบดูเบีย = DEF · ปลวก = ATK · ซุปเปอร์เวิร์ม = โตไวแต่เสี่ยง',
+  food:{soil:{n:'จิ้งหรีด',price:8,grow:1,d:'อาหารหลัก เสริม HP'},wood:{n:'แมลงสาบดูเบีย',price:7,grow:.9,d:'เสริมเปลือก DEF'},kinshi:{n:'ปลวก',price:6,grow:1.05,d:'เหยื่อตัวเล็ก เสริม ATK'},protein:{n:'ซุปเปอร์เวิร์ม',price:13,grow:1.4,d:'อ้วนโตไว แต่กัดตอนลอกคราบได้'}}},
+ wasp:{meta:'full',juv:'ตัวอ่อนในรัง',adult:'ต่อ',bed:'รังกระดาษ',foodBar:'อาหารในหลอดรัง',dirt:'ของเสียในรัง',heat:'อาหารบูดในรัง',feedT:'ป้อนอาหารตัวอ่อน',clean:'ทำความสะอาดรัง',dig:'ส่องดูหลอดรัง',adultFood:'ให้น้ำหวาน',hungry:'หิว ให้น้ำหวาน',
+  note:'ต่อเปลี่ยนรูปร่างสมบูรณ์เหมือนด้วง ตัวอ่อนกินเนื้อแมลงบดที่ป้อน ส่วนตัวเต็มวัยกินน้ำหวาน ถ้าให้น้ำหวานกับตัวอ่อนมากไปจะบูด · หนอนผีเสื้อบด = HP · แมลงวันบด = DEF · จิ้งหรีดบด = ATK · น้ำหวานเข้มข้น = โตไวแต่บูด',
+  food:{soil:{n:'หนอนผีเสื้อบด',price:6,grow:1,d:'อาหารหลักของตัวอ่อน เสริม HP'},wood:{n:'แมลงวันบด',price:6,grow:.9,d:'เสริม DEF'},kinshi:{n:'จิ้งหรีดบด',price:10,grow:1.1,d:'โปรตีนสูง เสริม ATK'},protein:{n:'น้ำหวานเข้มข้น',price:12,grow:1.4,d:'โตไวแต่บูดในรัง'}}},
+ bee:{meta:'full',juv:'ตัวอ่อนในรัง',adult:'ผึ้ง',bed:'อุโมงค์ไม้',foodBar:'ก้อนเกสรในห้อง',dirt:'ของเสียในรัง',heat:'น้ำหวานบูด',feedT:'เติมก้อนเกสร',clean:'ทำความสะอาดอุโมงค์',dig:'ส่องดูอุโมงค์',adultFood:'ให้น้ำหวาน',hungry:'หิว ให้น้ำหวาน',
+  note:'แมลงภู่เจาะไม้ทำอุโมงค์ แม่จะปั้นก้อนเกสรผสมน้ำหวานให้ลูกกินจนเข้าดักแด้ในห้องไม้ · ก้อนเกสร = HP · เกสรทานตะวัน = DEF · เกสรฟักทอง = ATK · น้ำผึ้ง = โตไวแต่บูดง่าย',
+  food:{soil:{n:'ก้อนเกสรผสมน้ำหวาน',price:6,grow:1,d:'อาหารหลัก เสริม HP'},wood:{n:'เกสรทานตะวัน',price:6,grow:.9,d:'เสริม DEF'},kinshi:{n:'เกสรฟักทอง',price:9,grow:1.1,d:'โปรตีนสูง เสริม ATK'},protein:{n:'น้ำผึ้ง',price:12,grow:1.4,d:'โตไวแต่บูดง่าย'}}}};
+const grOf=k=>GR[(SP[k]||{}).g||'beetle'];
+const foodOf=c=>grOf(c.sp).food;
+const isMolt=c=>grOf(c.sp).meta==='molt';
+Object.assign(CAUSE,{prey:'ถูกเหยื่อเป็นกัดตอนลอกคราบตัวยังนิ่ม',molt:'ลอกคราบไม่ผ่าน คราบติดตัวเพราะความชื้นไม่พอ',sour:'อาหารบูดในรังจนติดเชื้อ',hunger:'อดอาหารตอนโตเต็มวัย'});
+Object.assign(SK,{slash:{n:'ฟันขาหน้า',p:17,c:'#8cc152'},bite:{n:'กัดเขี้ยว',p:17,c:'#c0392b'},sting:{n:'ต่อยเหล็กใน',p:17,c:'#e0a020'}});
+
 /* ---------- pixel sprites ---------- */
 const hexRGB=h=>{const n=parseInt(h.slice(1),16);return[n>>16,n>>8&255,n&255]};
 const mixc=(a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));
@@ -306,7 +361,7 @@ const HORNS={
  fl(p,h){both(p,[[20,23],[16,16],[16,9],[19,4],[22,4]],3.6,1.8,h);for(let y=8;y<=17;y+=3)both(p,[[17.5,y],[19.5,y-1]],1.5,1,h)},
  sm(p,h){both(p,[[20,23],[15,15],[14,7],[15,1]],3.6,1.6,h);both(p,[[15,13],[20,11]],2.2,1.2,h);both(p,[[14,7],[19,5]],1.8,1.1,h)}
 };
-function beetlePx(k,mode,skin,red){const s=SP[k],K=(skin&&SKINS[skin])||{},p=new Px(48,72),pu=mode==='pupa';
+function beetlePx(k,mode,skin,red){if(SP[k]&&SP[k].g!=='beetle')return critterPx(k,mode,skin,red);const s=SP[k],K=(skin&&SKINS[skin])||{},p=new Px(48,72),pu=mode==='pupa';
  const A=pu?'#d39446':null,body=ramp(A||K.col||s.col),ely=ramp(A||K.ely||s.ely),horn=ramp(A||K.horn||s.horn),leg=ramp(K.horn||s.leg||'#33201a');
  const hn=s.t==='horn',fy=hn?33:36,my=hn?41:43,hy=hn?47:49;
  if(!pu)for(const g of[-1,1]){const X=d=>24+g*d;
@@ -328,14 +383,60 @@ function beetlePx(k,mode,skin,red){const s=SP[k],K=(skin&&SKINS[skin])||{},p=new
  HORNS[k](p,horn);
  if(pu){for(let y=40;y<66;y+=4)for(let x=14;x<35;x++)if(p.get(x,y))p.set(x,y,ely[0])}
  p.outline(pu?'#4a280c':'#0d0806');return p}
-function larvaPx(st,seed){const p=new Px(44,30);
- const body=ramp(st==='dead'?'#3d2c1e':st==='sick'?'#cfc59a':'#efe3c2'),head=ramp(st==='dead'?'#24170f':'#c4762c');
+function larvaPx(st,seed,hy){const p=new Px(44,30);
+ const body=ramp(st==='dead'?'#3d2c1e':st==='sick'?'#cfc59a':hy?'#faf6ec':'#efe3c2'),head=ramp(st==='dead'?'#24170f':hy?'#dcc07a':'#c4762c');
  const cx=22,cy=15,Rr=8.5;
  for(let i=11;i>=0;i--){const a=(222-i*24)*Math.PI/180,r=4.6+Math.min(i,8)*.2;p.ell(cx+Math.cos(a)*Rr,cy-Math.sin(a)*Rr,r,r,body)}
  const ha=238*Math.PI/180;p.ell(cx+Math.cos(ha)*Rr*1.15,cy-Math.sin(ha)*Rr*1.15,3.8,3.6,head);
- const lp=ramp(st==='dead'?'#1a110b':'#8a5a2a');for(const a of[250,268,286]){const r=a*Math.PI/180;p.stroke([[cx+Math.cos(r)*Rr*.55,cy-Math.sin(r)*Rr*.55],[cx+Math.cos(r)*Rr*.25,cy-Math.sin(r)*Rr*.25+1]],1.4,1,lp)}
+ const lp=ramp(st==='dead'?'#1a110b':'#8a5a2a');if(!hy)for(const a of[250,268,286]){const r=a*Math.PI/180;p.stroke([[cx+Math.cos(r)*Rr*.55,cy-Math.sin(r)*Rr*.55],[cx+Math.cos(r)*Rr*.25,cy-Math.sin(r)*Rr*.25+1]],1.4,1,lp)}
  if(st==='mold'){const r=seeded(seed||5);for(let i=0;i<26;i++){const x=6+r()*32|0,y=3+r()*22|0;if(p.get(x,y))p.set(x,y,r()<.5?'#a9d86e':'#eef8d8')}}
  p.outline(st==='dead'?'#120b07':'#4a3020');return p}
+/* sprites for mantises, spiders, scorpions, wasps and bees (top-down, head up) */
+function critterPx(k,mode,skin,red){const s=SP[k],K=(skin&&SKINS[skin])||{},p=new Px(48,72),G=s.g,juv=mode==='juv',pu=mode==='pupa';
+ const sc=(k==='ks'?.72:k==='yj'?.85:1)*(juv?.8:1),T=([x,y])=>[24+(x-24)*sc,38+(y-38)*sc],TP=a=>a.map(T),
+  E=(x,y,rx,ry,rp)=>{const[a,b]=T([x,y]);p.ell(a,b,Math.max(.8,rx*sc),Math.max(.8,ry*sc),rp)},
+  L=(pts,a,b,rp)=>p.stroke(TP(pts),Math.max(1,a*sc),Math.max(.8,b*sc),rp),B2=(pts,a,b,rp)=>{L(pts,a,b,rp);L(MI(pts),a,b,rp)},
+  P=(x,y,c)=>{const[a,b]=T([x,y]);p.set(a,b,c)};
+ const lite=h=>{const c=hexRGB(h);return'#'+mixc(c,[240,232,210],juv?.3:0).map(v=>v.toString(16).padStart(2,'0')).join('')};
+ const cream='#e8dcc0',B=ramp(pu?cream:lite(K.col||s.col)),A=ramp(pu?cream:lite(K.ely||s.ely)),LG=ramp(pu?'#d8c8a0':lite(K.horn||s.horn)),eye=red?ramp('#e63a66'):null;
+ if(G==='mantis'){
+  B2([[22,38],[14,44],[9,56]],2,1.2,LG);B2([[22,43],[14,55],[10,69]],2,1.2,LG);
+  if(k==='om'){B2([[14,44],[14,44]],1,1,LG);E(13,45,4,3,ramp(pu?cream:'#f0b8d4'));E(37-2,45,4,3,ramp('#f0b8d4'));E(14,56,4.5,3.5,ramp('#f0b8d4'));E(34,56,4.5,3.5,ramp('#f0b8d4'))}
+  E(24,51,k==='om'?8.5:6.5,15,A);if(k==='gm'){E(17,54,3,6,A);E(31,54,3,6,A)}
+  if(!juv&&!pu){E(24,49,6,16,ramp(lite(K.ely||s.ely)));for(let y=36;y<64;y+=1)P(24,y,A[0])}
+  L([[24,38],[24,20]],4.6,3.4,B);
+  B2([[22,24],[16,31]],3.2,2.6,B);B2([[16,31],[14,17]],3,2.2,B);B2([[14,17],[18,12]],2,1.3,B);for(const y of[20,23,26,29])P(13,y,B[3]),P(35,y,B[3]);
+  E(24,14,6.5,3.6,B);if(k==='gm')E(24,7,3.5,5,B);B2([[22,11],[18,2]],1,1,LG);
+  const ec=eye||ramp(k==='om'?'#f8c8dc':'#d8f0a8');E(18.5,13,2.2,2.2,ec);E(29.5,13,2.2,2.2,ec)}
+ else if(G==='spider'){const f=k==='ns'?1.35:1,w0=k==='tr'?3.4:2.2,w1=k==='tr'?2.6:1.2;
+  const legs=[[[28,20],[35,11],[39,1]],[[29,24],[38,18],[46,10]],[[29,28],[38,34],[46,42]],[[28,31],[35,42],[39,57]]];
+  for(const lg of legs){const pts=lg.map(([x,y],i)=>i?[24+(x-24)*f,26+(y-26)*f]:[x,y]);L(pts,w0,w1,LG);L(MI(pts),w0,w1,LG)}
+  if(k==='ns'||k==='ws')for(const lg of legs)for(let i=1;i<6;i++){const t=i/6,[a,b]=lg[1],[c,d]=lg[2],x=24+((a+(c-a)*t)-24)*f,y=26+((b+(d-b)*t)-26)*f;if(i%2){P(x,y,k==='ns'?'#d8b030':'#2a1c12');P(48-x,y,k==='ns'?'#d8b030':'#2a1c12')}}
+  if(k==='ns')E(24,48,7,16,A);else E(24,46,k==='tr'?11:10,k==='tr'?13:12,A);
+  if(!pu&&k==='ws')for(const y of[42,47,52])B2([[24,y],[20,y-2]],1.4,1,ramp('#3a2a1c'));
+  if(!pu&&k==='ns')for(const y of[40,46,52,58])for(let x=19;x<30;x++)if((x+y)%3)P(x,y,'#2a2010');
+  E(24,26,7.5,8,B);B2([[22,19],[20,13]],2,1.4,LG);
+  E(22,17.5,2,2.6,ramp(pu?cream:(s.fang||lite(s.col))));E(26,17.5,2,2.6,ramp(pu?cream:(s.fang||lite(s.col))));
+  const ec=eye?eye[1]:'#0a0605';for(const[x,y]of[[22,21],[26,21],[23,20],[25,20]])P(x,y,ec);
+  if(k==='tr'&&!pu){const r=seeded(31);for(let i=0;i<40;i++){const x=12+r()*24,y=34+r()*24;if(p.get(...T([x,y]).map(Math.floor)))P(x,y,r()<.5?'#c8702a':'#5a4a40')}}}
+ else if(G==='scorp'){const big=k==='hs',sl=k==='ds';
+  for(const[y,dx]of[[31,0],[35,1],[39,2],[43,3]])B2([[20,y],[12,y-2+dx],[7,y+5+dx]],1.8,1,LG);
+  B2([[20,27],[14,21],[13,15]],3.2,2.4,B);
+  const cw=big?6.5:sl?3.4:4.6,ch=big?8:sl?6:6.5;E(12.5,9,cw,ch,B);E(35.5,9,cw,ch,B);B2([[11,4],[9,-1]],sl?1.8:2.4,1,B);B2([[14,4],[15,0]],sl?1.6:2,1,B);
+  for(let i=5;i>=0;i--)E(24,35+i*4,8.4-i*.35,3.2,i%2?A:B);
+  E(24,27,7,6,B);const ec=eye?eye[1]:'#0a0605';P(23,25,ec);P(25,25,ec);
+  const tail=[[24,58],[25.5,62.5],[27.5,66],[30.5,68.5],[34.5,68],[37,64.5]],tw=sl?4.6:3.8;L(tail,tw,tw*.8,B);for(const pt of tail.slice(1))E(pt[0],pt[1],tw/2+.3,tw/2+.3,B);
+  E(37.5,60.5,2.6,3.2,ramp(pu?cream:(sl?'#6a3a14':lite(s.col))));L([[37.5,58],[36,55]],1.4,.8,ramp(pu?cream:'#2a1a10'))}
+ else{const bee=G==='bee',wing=ramp(pu?cream:lite(s.wing||'#c8d8e8'));
+  B2([[22,27],[14,30],[11,38]],1.6,1,LG);B2([[22,30],[15,38],[13,48]],1.6,1,LG);B2([[22,33],[17,44],[16,56]],1.8,1,LG);
+  if(!pu){B2([[21,28],[8,44]],bee?8:7,4.5,wing);B2([[21,33],[12,48]],bee?6:5,3,wing);B2([[21,28],[9,43]],1,1,ramp(pu?cream:'#6a7a8a'))}
+  E(24,bee?47:50,bee?10:7.5,bee?12:14,A);
+  if(!pu&&!bee)for(const y of[42,48,54,60])for(let x=14;x<35;x++){const[a,b]=T([x,y]);if(p.get(Math.floor(a),Math.floor(b)))for(const yy of[0,1])P(x,y+yy,B[1])}
+  E(24,32,2.2,2.5,B);E(24,26,bee?8:6.5,bee?7.5:6.5,B);
+  if(bee&&!pu){const r=seeded(13);for(let i=0;i<30;i++)P(17+r()*14,20+r()*12,r()<.5?'#3a3a48':'#0e0e14')}
+  E(24,15,bee?6.5:6,5,ramp(pu?cream:lite(s.head||s.col)));const ec=eye||ramp(bee?'#2a2a36':'#3a2414');E(19,15,2,3.6,ec);E(29,15,2,3.6,ec);
+  B2([[22,11],[18,6],[15,5]],1.1,1,LG)}
+ p.outline(pu?'#4a3818':'#0d0806');return p}
 const SPR={};
 const sprite=(key,fn)=>SPR[key]||(SPR[key]=fn().canvas());
 const url=(key,fn)=>{const k='u'+key;return SPR[k]||(SPR[k]=sprite(key,fn).toDataURL())};
@@ -345,6 +446,9 @@ const larvaC=st=>sprite('l'+st,()=>larvaPx(st,9));
 const adultU=(k,sk,rd)=>url('a'+k+(sk||'')+(rd?'R':''),()=>beetlePx(k,'adult',sk,rd));
 const pupaU=k=>url('p'+k,()=>beetlePx(k,'pupa'));
 const larvaU=st=>url('l'+st,()=>larvaPx(st,9));
+const grubC=st=>sprite('g'+st,()=>larvaPx(st,9,1)),grubU=st=>url('g'+st,()=>larvaPx(st,9,1));
+const juvC=k=>sprite('j'+k,()=>beetlePx(k,'juv')),juvU=k=>url('j'+k,()=>beetlePx(k,'juv'));
+const juvThumb=(k,st)=>SP[k].g==='beetle'?larvaU(st):grOf(k).meta==='molt'?juvU(k):grubU(st);
 function decorPx(k){const p=new Px(24,24);switch(k){
  case'fern':for(const a of[-60,-32,0,32,60]){const r=a*Math.PI/180;p.stroke([[12,22],[12+Math.sin(r)*9,22-Math.cos(r)*15]],2.6,1,ramp('#4a8a2a'))}break;
  case'stone':p.ell(12,16,9,6,ramp('#8a8a84'));p.ell(7,18,4,3,ramp('#6a6a66'));break;
@@ -366,13 +470,13 @@ const KEY='beetlebitz.v1';
 let S,sel=0,tab='world',busy=false,acc=0,arenaSel=[],arenaTier=1;
 function fresh(){return{v:1,coins:400,gm:480,speed:1,tanks:[null,null,null,null,null,null],dex:[],seen:{},tier:1,wins:0,losses:0,log:[],idc:1,last:Date.now(),day:0,tickets:2,gems:0,inv:{skins:{},decor:{},coupon:0,ccoin:1},mk:{offers:[],day:'',n:0,done:{}},raids:{},dgMax:1,login:{last:'',n:0,streak:0,pending:false},quests:{date:'',list:[],bonus:false},pity:0,pitySSR:0,tdecor:[[],[],[],[],[],[]],nick:'',pvpW:0,pvpL:0,rating:1000,seenG:{},avatar:null,wpos:null}}
 function save(){S.last=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
-function newLarva(k,red){const pref=SP[k].t==='jaw'?'wood':'soil';const mix={soil:0,wood:0,kinshi:0,protein:0};mix[pref]=30;
- return{id:S.idc++,sp:k,name:pick(NAMES),stage:'larva',born:Date.now(),bornG:S.gm,hp:100,mix,moist:58,dirt:5,heat:0,stress:0,growth:0,eaten:{soil:0,wood:0,kinshi:0,protein:0},careS:0,careN:0,dis:null,cause:'',chk:-9999,pupaT:0,deformed:false,warned:0,red:red||R()<.005}}
+function newLarva(k,red){const pref=SP[k].g==='beetle'?(SP[k].t==='jaw'?'wood':'soil'):SP[k].pref,hm=SP[k].hum;const mix={soil:0,wood:0,kinshi:0,protein:0};mix[pref]=30;
+ return{id:S.idc++,sp:k,name:pick(NAMES),stage:'larva',born:Date.now(),bornG:S.gm,hp:100,mix,moist:SP[k].g==='beetle'?58:Math.round((hm[0]+hm[1])/2),inst:0,molt:0,dirt:5,heat:0,stress:0,growth:0,eaten:{soil:0,wood:0,kinshi:0,protein:0},careS:0,careN:0,dis:null,cause:'',chk:-9999,pupaT:0,deformed:false,warned:0,red:red||R()<.005}}
 const alive=c=>c&&!c.dead;
 const nut=c=>c.mix.soil+c.mix.wood+c.mix.kinshi+c.mix.protein;
 const eatenT=c=>c.eaten.soil+c.eaten.wood+c.eaten.kinshi+c.eaten.protein;
 const weight=c=>Math.round(eatenT(c)*SP[c.sp].mm[1]/250*10+20)/10;
-const instar=c=>c.growth<25?'วัย 1 (L1)':c.growth<60?'วัย 2 (L2)':'วัย 3 (L3)';
+const instar=c=>isMolt(c)?'วัยที่ '+((c.inst||0)+1):c.growth<25?'วัย 1 (L1)':c.growth<60?'วัย 2 (L2)':'วัย 3 (L3)';
 const stats=c=>({hp:c.base.hp+Math.floor(c.tr.hp),atk:c.base.atk+Math.floor(c.tr.atk),def:c.base.def+Math.floor(c.tr.def),spd:c.base.spd+Math.floor(c.tr.spd)});
 const clock=gm=>`วันที่ ${Math.floor(gm/1440)+1} ${pad(Math.floor(gm%1440/60))}:${pad(gm%60)}`;
 const dstr=ms=>new Date(ms).toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'numeric'})+' '+new Date(ms).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'});
@@ -386,16 +490,16 @@ function step(){S.gm++;
   for(const c of S.tanks)if(alive(c)&&c.stage==='adult')c.trainN=0;
   if(!S.tanks.some(alive)&&S.coins<50){const i=S.tanks.findIndex(t=>!t);if(i>=0){S.tanks[i]=newLarva('sg');log('เพื่อนบ้านใจดีแบ่งหนอนด้วงกว่างโซ้งให้ 1 ตัว');toast('เพื่อนบ้านแบ่งหนอนด้วงกว่างโซ้งให้ 1 ตัว')}}}
  for(const c of S.tanks){if(!alive(c))continue;if(c.stage==='larva')simLarva(c);else if(c.stage==='pupa')simPupa(c);else simAdult(c)}}
-function simLarva(c){const r=1/60,sd=SP[c.sp],d={},hurt=(k,v)=>d[k]=(d[k]||0)+v;
+function simLarva(c){if(c.molt>0)return simMolt(c);const r=1/60,sd=SP[c.sp],d={},hurt=(k,v)=>d[k]=(d[k]||0)+v,lo=sd.hum[0],hi=sd.hum[1];
  const tot=nut(c);
  if(tot>.01){const eat=Math.min(tot,4.6*r*(c.stress>65?.4:1)*(c.dis?.5:1)*(c.heat>45?.5:1));
-  for(const k in c.mix){const t=eat*c.mix[k]/tot;c.mix[k]-=t;c.eaten[k]+=t;c.growth+=t*FOOD[k].grow*(sd.pref===k?1.25:1)*(.5+c.hp/200)}
+  for(const k in c.mix){const t=eat*c.mix[k]/tot;c.mix[k]-=t;c.eaten[k]+=t;c.growth+=t*foodOf(c)[k].grow*(sd.pref===k?1.25:1)*sd.gr*(.5+c.hp/200)}
   c.dirt=Math.min(100,c.dirt+eat*.8)}else hurt('starve',6*r);
  c.moist=Math.max(0,c.moist-3*r);c.heat=Math.max(0,c.heat-4*r);c.stress=Math.max(0,c.stress-6*r);
  const ex=tot-100;if(ex>0){c.heat+=ex*.06*r;c.dirt=Math.min(100,c.dirt+ex*.03*r)}
- if(c.moist<25)hurt('dry',(25-c.moist)*.35*r);
- if(c.moist>82)hurt('wet',(c.moist-80)*.3*r);
- if(c.heat>45)hurt('heat',(c.heat-45)*.35*r);
+ if(c.moist<lo)hurt('dry',(lo-c.moist)*.35*r);
+ if(c.moist>hi)hurt('wet',(c.moist-hi+2)*.3*r);
+ if(c.heat>45)hurt(heatCause(c),(c.heat-45)*.35*r);
  if(c.stress>65)hurt('stress',(c.stress-65)*.15*r);
  if(!c.dis){let p=0;if(c.dirt>60&&c.moist>70)p+=.1;else if(c.dirt>75)p+=.03;if(c.moist>85)p+=.04;
   if(R()<p*r){c.dis='mold';log(`${c.name}: เริ่มมีเชื้อราเขียวขึ้นในดิน!`);toast(`${c.name}: พบเชื้อราเขียว! รีบเปลี่ยนดิน`,1)}
@@ -406,10 +510,23 @@ function simLarva(c){const r=1/60,sd=SP[c.sp],d={},hurt=(k,v)=>d[k]=(d[k]||0)+v;
  c.careS+=c.hp*r;c.careN+=r;
  if(c.hp<30&&S.gm-c.warned>240){c.warned=S.gm;toast(`${c.name} อาการแย่มาก!`,1)}
  if(c.hp<=0)return die(c,c.cause||'starve');
- if(c.growth>=100){c.stage='pupa';c.pupaT=0;c.mix={soil:0,wood:0,kinshi:0,protein:0};c.heat=0;log(`${c.name} สร้างห้องดักแด้และเข้าดักแด้แล้ว อย่ารบกวน!`);toast(`${c.name} เข้าดักแด้แล้ว!`)}}
+ if(isMolt(c)){const n=c.inst||0;if(n<5&&c.growth>=[20,40,60,80,100][n]){c.molt=c.moltMax=n===4?150:90;log(`${c.name}: หยุดกินและเริ่มลอกคราบครั้งที่ ${n+1}${n===4?' (ครั้งสุดท้าย)':''}`);toast(`${c.name} กำลังลอกคราบ! อย่าปล่อยเหยื่อเป็น`)}}
+ else if(c.growth>=100){c.stage='pupa';c.pupaT=0;c.mix={soil:0,wood:0,kinshi:0,protein:0};c.heat=0;log(`${c.name} สร้างห้องดักแด้และเข้าดักแด้แล้ว อย่ารบกวน!`);toast(`${c.name} เข้าดักแด้แล้ว!`)}}
+const heatCause=c=>{const g=SP[c.sp].g;return g==='beetle'?'heat':isMolt(c)?'prey':'sour'};
+function simMolt(c){const r=1/60,sd=SP[c.sp],d={},hurt=(k,v)=>d[k]=(d[k]||0)+v,lo=sd.hum[0],hi=sd.hum[1];
+ c.molt--;c.moist=Math.max(0,c.moist-3*r);c.stress=Math.max(0,c.stress-4*r);
+ if(c.heat>8){hurt('prey',c.heat*.06*r);c.stress+=c.heat*.02*r}
+ if(c.moist<lo+5){hurt('molt',(lo+5-c.moist)*.3*r);if(R()<.003)c.deformed=true}
+ if(c.moist>hi)hurt('wet',(c.moist-hi+2)*.3*r);
+ if(c.dis==='mold')hurt('mold',5*r);if(c.dis==='mites')hurt('mites',2.5*r);
+ const sum=Object.values(d).reduce((a,b)=>a+b,0);
+ if(sum>0){c.hp-=sum;c.cause=Object.keys(d).sort((a,b)=>d[b]-d[a])[0]}else c.hp=Math.min(100,c.hp+3*r);
+ c.careS+=c.hp*r;c.careN+=r;
+ if(c.hp<=0)return die(c,c.cause||'molt');
+ if(c.molt<=0){c.molt=0;c.inst=(c.inst||0)+1;if(c.inst>=5)return emerge(c);log(`${c.name} ลอกคราบครั้งที่ ${c.inst} สำเร็จ ตัวโตขึ้นและกลับมากินได้แล้ว`)}}
 function simPupa(c){const r=1/60,d={},hurt=(k,v)=>d[k]=(d[k]||0)+v;
  c.pupaT++;c.moist=Math.max(0,c.moist-2.5*r);c.stress=Math.max(0,c.stress-6*r);
- if(c.moist<25)hurt('dry',(25-c.moist)*.5*r);if(c.moist>85)hurt('wet',(c.moist-82)*.4*r);
+ const hm=SP[c.sp].hum;if(c.moist<hm[0])hurt('dry',(hm[0]-c.moist)*.5*r);if(c.moist>hm[1]+3)hurt('wet',(c.moist-hm[1])*.4*r);
  if(c.dis==='mold')hurt('mold',5*r);
  const sum=Object.values(d).reduce((a,b)=>a+b,0);
  if(sum>0){c.hp-=sum;c.cause=Object.keys(d).sort((a,b)=>d[b]-d[a])[0];if(R()<.004*sum/r)c.deformed=true}else c.hp=Math.min(100,c.hp+3*r);
@@ -422,7 +539,7 @@ function emerge(c){const sd=SP[c.sp],e=c.eaten,tot=eatenT(c)||1,f=k=>e[k]/tot,ca
  c.base={hp:Math.round(sd.hp*q*(1+.25*f('soil'))),atk:Math.round(sd.atk*q*(1+.22*f('kinshi')+.15*f('protein'))),def:Math.round(sd.def*q*(1+.28*f('wood'))),spd:Math.round(sd.spd*q*(1+.15*(1-f('protein')-f('wood')*.5)))};
  c.tr={hp:0,atk:0,def:0,spd:0};c.mm=Math.round(sd.mm[0]+(sd.mm[1]-sd.mm[0])*clamp((q-.4)/.75,0,1));
  Object.assign(c,{stage:'adult',adultG:S.gm,life:Math.round(sd.life*(.8+.3*q)*1440),hunger:70,energy:80,inj:c.deformed?20:0,trainN:0,w:0,l:0,starveT:0});
- S.seen[c.sp]=true;log(`${c.name} ออกจากดักแด้เป็น${sd.n} เกรด ${c.grade} ขนาด ${c.mm} มม.${c.red?' ตาแดงหายาก!':''}`);if(c.red)toast(`${c.name} มีตาสีแดงอมชมพู หายากมาก!`);toast(`${c.name} โตเต็มวัยแล้ว! เกรด ${c.grade}${c.deformed?' (ปีกผิดรูป)':''}`)}
+ S.seen[c.sp]=true;log(`${c.name} ${isMolt(c)?'ลอกคราบครั้งสุดท้ายกลายเป็น':'ออกจากดักแด้เป็น'}${sd.n} เกรด ${c.grade} ขนาด ${c.mm} มม.${c.red?' ตาแดงหายาก!':''}`);if(c.red)toast(`${c.name} มีตาสีแดงอมชมพู หายากมาก!`);toast(`${c.name} โตเต็มวัยแล้ว! เกรด ${c.grade}${c.deformed?' (ปีกผิดรูป)':''}`)}
 function simAdult(c){const r=1/60;
  c.hunger=Math.max(0,c.hunger-4*r);
  if(c.hunger<=0){c.starveT+=r;c.energy=Math.max(0,c.energy-3*r);if(c.starveT>16)return die(c,'hunger')}else c.starveT=Math.max(0,c.starveT-r);
@@ -433,17 +550,17 @@ function simAdult(c){const r=1/60;
 function die(c,cause){c.dead=true;c.cause=cause;c.diedAt=Date.now();c.diedG=S.gm;
  S.dex.unshift({id:c.id,sp:c.sp,name:c.name,stage:c.stage,grade:c.grade||'-',mm:c.mm||0,st:c.base?stats(c):null,wt:weight(c),born:c.born,bornG:c.bornG,died:c.diedAt,diedG:S.gm,cause,w:c.w||0,l:c.l||0,deformed:c.deformed,skin:c.skin||'',red:!!c.red});if(S.dex.length>300)S.dex.length=300;
  S.seen[c.sp]=true;
- const st={larva:'หนอน',pupa:'ดักแด้',adult:'ด้วง'}[c.stage];
+ const G=grOf(c.sp),st={larva:G.juv,pupa:'ดักแด้',adult:G.adult}[c.stage];
  log(`${st} ${c.name} ตายแล้ว: ${CAUSE[cause]||cause}`);toast(`${c.name} ตายแล้ว (${CAUSE[cause]||cause})`,1)}
 
 /* ---------- warnings ---------- */
-function warns(c){const w=[];if(!c||c.dead)return w;
- if(c.stage==='larva'){const n=nut(c);if(n<1)w.push('อาหารในดินหมดแล้ว');else if(n<15)w.push('อาหารใกล้หมด');if(n>100)w.push('อาหารล้นตู้ เริ่มบูดและร้อน');
-  if(c.moist<30)w.push('ดินแห้ง ควรพ่นน้ำ');if(c.moist>80)w.push('ดินแฉะเกินไป อย่าพ่นน้ำเพิ่ม');if(c.heat>35)w.push('ดินร้อนจากการหมัก');
-  if(c.dirt>60)w.push('ขี้หนอนเยอะ ควรเปลี่ยนดิน');if(c.stress>55)w.push('หนอนเครียด อย่าขุดรบกวน');}
- if(c.stage==='pupa'){if(c.moist<30)w.push('ดินแห้ง ดักแด้อาจแห้งตาย');if(c.moist>82)w.push('ดินแฉะเกินไป')}
- if(c.dis==='mold')w.push('พบเชื้อราเขียว! เปลี่ยนดินด่วน');if(c.dis==='mites')w.push('มีไรศัตรู! ควรเปลี่ยนดิน');
- if(c.stage==='adult'){if(c.hunger<25)w.push('หิว ให้เยลลี่');if(c.inj>=50)w.push('บาดเจ็บหนัก ควรพักฟื้น');if(c.life-(S.gm-c.adultG)<1440)w.push('ใกล้สิ้นอายุขัย')}
+function warns(c){const w=[];if(!c||c.dead)return w;const G=grOf(c.sp),hm=SP[c.sp].hum;
+ if(c.stage==='larva'){const n=nut(c);if(c.molt>0)w.push('กำลังลอกคราบ ห้ามปล่อยเหยื่อเป็น รักษาความชื้นไว้');else if(n<1)w.push(G.foodBar+'หมดแล้ว');else if(n<15)w.push(G.foodBar+'ใกล้หมด');if(n>100)w.push('อาหารล้น เริ่มบูดและเน่า');
+  if(c.moist<hm[0]+5)w.push('แห้งเกินไป ควรพ่นน้ำ');if(c.moist>hm[1]-2)w.push('แฉะเกินไป อย่าพ่นน้ำเพิ่ม');if(c.heat>35)w.push(G.heat+'มากเกินไป');
+  if(c.dirt>60)w.push(G.dirt+'เยอะ ควร'+G.clean);if(c.stress>55)w.push('เครียด อย่ารบกวนบ่อย');}
+ if(c.stage==='pupa'){if(c.moist<hm[0]+5)w.push('แห้งเกินไป ดักแด้อาจแห้งตาย');if(c.moist>hm[1])w.push('แฉะเกินไป')}
+ if(c.dis==='mold')w.push('พบเชื้อราเขียว! '+G.clean+'ด่วน');if(c.dis==='mites')w.push('มีไรศัตรู! ควร'+G.clean);
+ if(c.stage==='adult'){if(c.hunger<25)w.push(G.hungry);if(c.inj>=50)w.push('บาดเจ็บหนัก ควรพักฟื้น');if(c.life-(S.gm-c.adultG)<1440)w.push('ใกล้สิ้นอายุขัย')}
  return w}
 
 /* ---------- scene ---------- */
@@ -454,19 +571,38 @@ function soilTex(m,top){const key=Math.round(m/10)+'|'+top;if(SC[key])return SC[
  for(let i=0;i<70;i++){g.fillStyle=r()<.5?'#6b4a2a':'#3a2414';g.fillRect(12+r()*164|0,top+r()*(118-top)|0,2+r()*3|0,1)}
  return SC[key]=cv}
 function pxEll(g,cx,cy,rx,ry,col){g.fillStyle=col;for(let y=-ry;y<=ry;y++){const w=Math.round(rx*Math.sqrt(1-(y/ry)**2));g.fillRect(cx-w,cy+y,w*2,1)}}
+function combTex(gk){const key='comb'+gk;if(SC[key])return SC[key];const cv=document.createElement('canvas');cv.width=192;cv.height=128;const g=cv.getContext('2d'),r=seeded(5),wasp=gk==='wasp';
+ g.fillStyle=wasp?'#a8977a':'#8a5e34';g.fillRect(12,14,168,108);
+ if(wasp){for(let y=14,row=0;y<122;y+=12,row++)for(let x=12+(row%2)*7;x<180;x+=14){pxEll(g,x,y,6,5,'#7a6a52');pxEll(g,x,y,5,4,r()<.5?'#bcac8e':'#b0a084')}}
+ else{for(let y=16;y<122;y+=3){g.fillStyle=r()<.5?'#7a5230':'#9a6c3e';g.fillRect(12,y,168,1)}pxEll(g,96,94,46,30,'#5a3a1e')}
+ return SC[key]=cv}
+function drawJuv(g,c,now,r){const sd=SP[c.sp],G=sd.g;g.drawImage(soilTex(G==='scorp'?Math.max(10,c.moist-20):c.moist,92),0,0);
+ if(G==='mantis'){g.fillStyle='#5a3a22';for(let i=0;i<70;i++)g.fillRect(30+i*1.7|0,96-i*.9|0,3,3);g.fillStyle='#3e7a2e';for(let i=0;i<5;i++)pxEll(g,60+i*20,80-i*10,5,2,'#4a8a36')}
+ if(G==='spider'){g.strokeStyle='#e8e8e055';g.lineWidth=1;g.beginPath();for(let a=0;a<12;a++){g.moveTo(96,58);g.lineTo(96+Math.cos(a/12*6.283)*70,58+Math.sin(a/12*6.283)*44)}for(let k=1;k<5;k++)g.ellipse(96,58,k*15,k*9.5,0,0,6.283);g.stroke()}
+ if(G==='scorp'){pxEll(g,140,100,26,9,'#4e4a44');pxEll(g,140,97,24,7,'#8a8478');pxEll(g,134,95,8,2,'#a8a294')}
+ const fr=Math.round(c.dirt/4);g.fillStyle='#24150c';for(let i=0;i<fr;i++)g.fillRect(14+r()*162|0,94+r()*24|0,2,1);
+ if(c.dis==='mold')for(let i=0;i<12;i++)pxEll(g,16+r()*150|0,94+r()*4|0,3+r()*3|0,2,'#a9d86e');
+ if(c.dis==='mites'&&!c.dead){g.fillStyle='#e0402a';for(let i=0;i<16;i++)g.fillRect(12+((i*37+now/60*(i%3+1))%166|0),20+(i*13%96),1,1)}
+ const n=Math.min(9,Math.round(c.heat/6));for(let i=0;i<n;i++){const x=16+(((i*53+now/50*(i%2?1:-1))%158)+158)%158,y=98+(i*7)%18;g.fillStyle='#5a3a1a';g.fillRect(x|0,y,5,2);g.fillStyle='#2a1a0a';g.fillRect((x|0)+5,y-1,2,1);g.fillRect((x|0)+1,y+2,1,1);g.fillRect((x|0)+3,y+2,1,1)}
+ const sc=.42+.42*Math.min(100,c.growth)/100,cv=juvC(c.sp),w=48*sc,h=72*sc,mv=c.dead||c.molt>0?0:1;
+ let x=G==='scorp'?118:G==='mantis'?92:96,y=G==='scorp'?92:G==='mantis'?58:58;x+=Math.round(Math.sin(now/2300)*10*mv);y+=Math.round(Math.cos(now/3100)*4*mv);
+ if(c.molt>0){g.globalAlpha=.4;g.drawImage(cv,x-w/2+18|0,y-h/2+6|0,w,h);g.globalAlpha=1}
+ g.save();g.translate(x,y);if(c.dead){g.scale(1,-1);g.filter='grayscale(1) brightness(.55)'}else if(G==='scorp')g.rotate(-1.2);g.drawImage(cv,-w/2|0,-h/2|0,w,h);g.restore();
+ if(c.moist>sd.hum[1]-5){g.fillStyle='#9fd4ff55';for(let i=0;i<20;i++)g.fillRect(12+r()*166|0,14+r()*28|0,1,2)}}
 function drawScene(cv,c,now){const g=cv.getContext('2d');g.imageSmoothingEnabled=false;g.filter='none';
  g.fillStyle='#120c08';g.fillRect(0,0,192,128);g.fillStyle='#3a2616';g.fillRect(0,122,192,6);g.fillStyle='#5a3b22';g.fillRect(0,122,192,1);
  g.fillStyle='#1b2523';g.fillRect(10,12,172,110);
  if(!c){g.drawImage(soilTex(50,96),0,0);frame(g);return}
  const adult=c.stage==='adult',top=adult?14:44,r=seeded(c.id*7+3);
- g.drawImage(soilTex(adult?55:c.moist,top),0,0);
- if(!adult){
+ g.drawImage(!adult&&SP[c.sp].g!=='beetle'&&!isMolt(c)?combTex(SP[c.sp].g):soilTex(adult?55:c.moist,top),0,0);
+ if(!adult&&isMolt(c))drawJuv(g,c,now,r);
+ else if(!adult){
   g.fillStyle='#0004';g.fillRect(12,top,168,2);
   const fr=Math.round(c.dirt/3);g.fillStyle='#24150c';for(let i=0;i<fr;i++){g.fillRect(14+r()*162|0,top+2+r()*74|0,2,1)}
   if(c.dis==='mold'||(c.dirt>60&&c.moist>70)){for(let i=0;i<(c.dis==='mold'?14:5);i++){const x=16+r()*150|0;pxEll(g,x,top+1,3+r()*4|0,2,c.dis==='mold'?'#a9d86e':'#e8e2cc')}}
   if(c.dis==='mites'&&!c.dead){g.fillStyle='#e0402a';for(let i=0;i<16;i++)g.fillRect(12+((i*37+now/60*(i%3+1))%166|0),top+1+(i*13%60),1,1)}
   pxEll(g,96,94,40,26,'#1a0e08aa');
-  if(c.stage==='larva'){const st=c.dead?'dead':c.dis==='mold'?'mold':c.hp<40?'sick':'ok',sc=c.growth<25?1:c.growth<60?1.25:1.5,lc=larvaC(st),w=Math.round(44*sc),h=Math.round(30*sc),bob=c.dead?0:Math.round(Math.sin(now/450));
+  if(c.stage==='larva'){const st=c.dead?'dead':c.dis==='mold'?'mold':c.hp<40?'sick':'ok',sc=c.growth<25?1:c.growth<60?1.25:1.5,lc=SP[c.sp].g==='beetle'?larvaC(st):grubC(st),w=Math.round(44*sc),h=Math.round(30*sc),bob=c.dead?0:Math.round(Math.sin(now/450));
    g.drawImage(lc,96-w/2|0,94-h/2+bob|0,w,h)}
   else{g.save();g.translate(96,95);g.rotate(-Math.PI/2+(c.dead?0:Math.sin(now/900)*.03));if(c.dead)g.filter='grayscale(1) brightness(.5)';g.drawImage(pupaC(c.sp),-18,-27,36,54);g.restore()}
   if(c.heat>35&&!c.dead){g.fillStyle='#ff8a4a66';for(let i=0;i<8;i++){const x=24+i*20;for(let y=0;y<10;y++)g.fillRect(x+Math.round(Math.sin(y/2+now/300+i)*2),top-3-y,1,1)}}
@@ -486,19 +622,19 @@ function frame(g,lid){g.fillStyle='#ffffff10';for(let i=0;i<3;i++){g.save();g.be
  g.fillStyle='#2a2a2a';g.fillRect(8,8,176,4);g.fillStyle='#444';g.fillRect(8,8,176,1)}
 
 /* ---------- render ---------- */
-function stageLabel(c){if(!c)return'ตู้ว่าง';if(c.dead)return'ตายแล้ว';return c.stage==='larva'?'หนอน '+instar(c):c.stage==='pupa'?'ดักแด้':'ด้วงโตเต็มวัย '+c.grade}
-function thumb(c){if(!c)return'';if(c.stage==='larva')return larvaU(c.dead?'dead':c.dis==='mold'?'mold':c.hp<40?'sick':'ok');if(c.stage==='pupa')return pupaU(c.sp);return adultU(c.sp,c.skin,c.red)}
+function stageLabel(c){if(!c)return'ตู้ว่าง';if(c.dead)return'ตายแล้ว';const G=grOf(c.sp);return c.stage==='larva'?G.juv+' '+instar(c)+(c.molt>0?' · ลอกคราบ':''):c.stage==='pupa'?'ดักแด้':G.adult+'โตเต็มวัย '+c.grade}
+function thumb(c){if(!c)return'';if(c.stage==='larva')return juvThumb(c.sp,c.dead?'dead':c.dis==='mold'?'mold':c.hp<40?'sick':'ok');if(c.stage==='pupa')return pupaU(c.sp);return adultU(c.sp,c.skin,c.red)}
 const elTag=k=>`<span class="tag el" style="background:${EL[k].c}">ธาตุ${EL[k].n}</span>`;
 function renderHud(){$('#hClock').textContent=clock(S.gm);$('#hCoin').textContent=Math.floor(S.coins);$('#hTk').textContent=S.tickets;$('#hGem').textContent=S.gems;
  $('#speed').innerHTML=[[0,'หยุด'],[1,'x1'],[4,'x4'],[12,'x12']].map(([v,t])=>`<button data-a="speed" data-v="${v}" class="${S.speed===v?'hot':''}">${t}</button>`).join('');
- $('#tabs').innerHTML=[['world','โลก'],['farm','ฟาร์ม'],['daily','รายวัน'],['gacha','กาชา'],['shop','ร้านค้า'],['arena','สังเวียน'],['dungeon','ดันเจี้ยน'],['raid','บอสเรด'],['market','ตลาด'],['social','เพื่อน'],['dex','สารานุกรม'],['help','วิธีเล่น']].map(([k,t])=>`<button data-a="tab" data-v="${k}" class="${tab===k?'on':''}">${t}${k==='daily'&&dailyDot()?' •':''}</button>`).join('');$('#backW').hidden=tab==='world'||busy}
+ const tabsOld=[['world','โลก'],['farm','ฟาร์ม'],['daily','รายวัน'],['gacha','กาชา'],['shop','ร้านค้า'],['arena','สังเวียน'],['dungeon','ดันเจี้ยน'],['raid','บอสเรด'],['market','ตลาด'],['social','เพื่อน'],['dex','สารานุกรม'],['help','วิธีเล่น']].map(([k,t])=>`<button data-a="tab" data-v="${k}" class="${tab===k?'on':''}">${t}${k==='daily'&&dailyDot()?' •':''}</button>`);const nv=$('#tabs'),here=(LOCS.find(L=>L.k===tab)||{}).n||'';nv.hidden=tab==='world';const nh=tab==='world'?'':`<button class="hot" data-a="tab" data-v="world">← กลับไปเดินในโลก</button><span class="chip">${esc(here)}</span>`;if(nv.innerHTML!==nh)nv.innerHTML=nh}
 let lastKey='',lastList='';
 function render(force){renderHud();const v=$('#view');
  if(tab==='world'){if(force||!$('#wcv')){v.innerHTML=worldHTML();lastKey='';wInit()}else wHud();return}
  if(tab==='farm'){
   if(force||!$('#tankList')){v.innerHTML=`<div class="farm"><div class="tanks" id="tankList"></div><div class="detail" id="detail"></div></div><div class="logbox" id="logbox"></div>`;lastKey='';lastList=''}
   const ls=S.tanks.map((c,i)=>`${i}${i===sel}${c?c.id+c.stage+c.dead+c.name+!!c.fav+warns(c).length+(c.grade||''):''}`).join('|');
-  if(ls!==lastList){lastList=ls;$('#tankList').innerHTML=S.tanks.map((c,i)=>{const w=warns(c);return`<button class="tank ${i===sel?'on':''}" data-a="sel" data-v="${i}">${c?`<img class="px" src="${thumb(c)}" alt="" style="${c.dead?'filter:grayscale(1) brightness(.6)':''}">`:'<span style="width:40px;height:56px;flex:none;border:2px dashed var(--line);border-radius:4px"></span>'}<span class="tx"><b>${c?(alive(c)&&c.fav?'★ ':'')+esc(c.name):'ตู้ '+(i+1)}</b>${c?SP[c.sp].n.replace('ด้วง',''):'ว่าง'}<br>${stageLabel(c)}${w.length?`<br><span class="warn">! ${esc(w[0])}</span>`:''}</span></button>`}).join('')}
+  if(ls!==lastList){lastList=ls;$('#tankList').innerHTML=S.tanks.map((c,i)=>{const w=warns(c);return`<button class="tank ${i===sel?'on':''}" data-a="sel" data-v="${i}">${c?`<img class="px" src="${thumb(c)}" alt="" style="${c.dead?'filter:grayscale(1) brightness(.6)':''}">`:'<span style="width:40px;height:56px;flex:none;border:2px dashed var(--line);border-radius:4px"></span>'}<span class="tx"><b>${c?(alive(c)&&c.fav?'★ ':'')+esc(c.name):'ตู้ '+(i+1)}</b>${c?SP[c.sp].n.replace(/^(ด้วง|ตั๊กแตนตำข้าว|แมงมุม|แมงป่อง)/,''):'ว่าง'}<br>${stageLabel(c)}${w.length?`<br><span class="warn">! ${esc(w[0])}</span>`:''}</span></button>`}).join('')}
   const c=S.tanks[sel],key=`${sel}|${c?c.id+c.stage+c.dead:'x'}`;
   if(key!==lastKey){lastKey=key;$('#detail').innerHTML=detailHTML(c)}
   updBinds(c);
@@ -508,29 +644,30 @@ function render(force){renderHud();const v=$('#view');
 const bar=(l,k,cls='')=>`<div class="bar ${cls}" data-cls="${k}"><span>${l}</span><div class="track"><i data-w="${k}"></i></div><b data-t="${k}T"></b></div>`;
 function detailHTML(c){
  if(!c)return`<canvas class="scene px" id="scene" width="192" height="128"></canvas><div class="dbody"><h2>ตู้ว่าง</h2><p class="note">ไปที่ร้านหนอนเพื่อซื้อหนอนด้วงมาเลี้ยง หนอนแต่ละสายพันธุ์ชอบอาหารต่างกัน</p><div class="acts"><button class="hot" data-a="tab" data-v="shop">ไปร้านหนอน</button></div></div>`;
- const sd=SP[c.sp];let h=`<canvas class="scene px" id="scene" width="192" height="128"></canvas><div class="dbody"><div class="dhead"><div><h2>${esc(c.name)}</h2><span class="tag">${sd.n}</span>${elTag(sd.el)}<span class="tag">${stageLabel(c)}</span>${c.red?'<span class="tag" style="background:#d92a55;color:#fff;border:0">ตาแดง หายาก</span>':''}${c.deformed?'<span class="tag">ผิดรูป</span>':''}</div>${c.dead?'':'<button data-a="rename">เปลี่ยนชื่อ</button>'}</div>`;
+ const sd=SP[c.sp],G=grOf(c.sp),FD=G.food;let h=`<canvas class="scene px" id="scene" width="192" height="128"></canvas><div class="dbody"><div class="dhead"><div><h2>${esc(c.name)}</h2><span class="tag">${sd.n}</span>${elTag(sd.el)}<span class="tag">${stageLabel(c)}</span>${c.red?'<span class="tag" style="background:#d92a55;color:#fff;border:0">ตาแดง หายาก</span>':''}${c.deformed?'<span class="tag">ผิดรูป</span>':''}</div>${c.dead?'':'<button data-a="rename">เปลี่ยนชื่อ</button>'}</div>`;
  if(c.dead)return h+`<div class="alerts"><div>${esc(CAUSE[c.cause]||c.cause)}</div></div><p class="note">บันทึกลงสารานุกรมแล้ว อายุ ${((c.diedG-c.bornG)/1440).toFixed(1)} วันในเกม</p><div class="acts"><button class="hot" data-a="bury">ฝังและทำความสะอาดตู้</button><button data-a="tab" data-v="dex">ดูสารานุกรม</button></div></div>`;
  h+=`<div class="alerts" data-alerts></div>`;
- if(c.stage==='larva'){h+=`<div class="bars">${bar('อาหารในดิน','nut')}${bar('ความชื้น','moist','blue moist')}${bar('ขี้หนอน/สกปรก','dirt','warm')}${bar('ความร้อนดิน','heat','warm')}${bar('ความเครียด','stress','warm')}${bar('การเจริญเติบโต','growth','amber')}${bar('สุขภาพ','hp')}</div><p class="note" data-t="info"></p>
-  <div class="acts"><h3>เติมอาหารลงดิน (ครั้งละ 25 หน่วย) · ${sd.n}ชอบ${FOOD[sd.pref].n}</h3>${Object.entries(FOOD).map(([k,f])=>`<button data-a="feed" data-v="${k}" title="${f.d}">${f.n}<small>${f.price}</small></button>`).join('')}</div>
-  <div class="acts"><h3>ดูแลตู้</h3><button data-a="mist">พ่นน้ำ</button><button data-a="clean">เปลี่ยนดินใหม่<small>10</small></button><button data-a="dig">ขุดดูหนอน</button><button data-a="decor">แต่งตู้</button></div>
-  <p class="note">อาหารแต่ละแบบปั้นค่าพลังตอนโต: ดินใบไม้ = HP · ไม้ผุ = DEF · เชื้อเห็ด = ATK · ปุ๋ยโปรตีน = โตไว ATK+ แต่ทำให้ดินร้อน ยิ่งดูแลดี ด้วงยิ่งเกรดสูง</p>`}
+ if(c.stage==='larva'){h+=`<div class="bars">${bar(G.foodBar,'nut')}${bar('ความชื้น','moist','blue moist')}${bar(G.dirt,'dirt','warm')}${bar(G.heat,'heat','warm')}${bar('ความเครียด','stress','warm')}${bar('การเจริญเติบโต','growth','amber')}${bar('สุขภาพ','hp')}</div><p class="note" data-t="info"></p>
+  <div class="acts"><h3>${G.feedT} (ครั้งละ 25 หน่วย) · ${sd.n}ชอบ${FD[sd.pref].n}</h3>${Object.entries(FD).map(([k,f])=>`<button data-a="feed" data-v="${k}" title="${f.d}">${f.n}<small>${f.price}</small></button>`).join('')}</div>
+  <div class="acts"><h3>ดูแลตู้</h3><button data-a="mist">พ่นน้ำ</button><button data-a="clean">${G.clean}<small>10</small></button><button data-a="dig">${G.dig}</button><button data-a="decor">แต่งตู้</button></div>
+  <p class="note">${G.note}</p>`}
  else if(c.stage==='pupa'){h+=`<div class="bars">${bar('ความชื้น','moist','blue moist')}${bar('ระยะดักแด้','pupa','amber')}${bar('สุขภาพ','hp')}</div><p class="note">ดักแด้ใช้เวลาแค่ 3 ชั่วโมงในเกม ห้ามรบกวน รักษาความชื้นไว้ ถ้าแอบดูอาจทำห้องดักแด้พังจนตัวผิดรูปหรือตาย</p>
   <div class="acts"><button data-a="mist">พ่นน้ำเบา ๆ</button><button data-a="decor">แต่งตู้</button><button class="bad" data-a="peek">แอบขุดดูดักแด้</button></div>`}
  else{h+=`<div class="bars">${bar('ความอิ่ม','hunger','amber')}${bar('พลังงาน','energy','blue')}${bar('บาดเจ็บ','inj','warm')}${bar('อายุขัย','age')}</div>
   <table class="stats"><tr><th>ค่าพลัง</th><th>ติดตัว</th><th>ฝึก (เพดาน)</th><th>รวม</th></tr>${['hp','atk','def','spd'].map(k=>`<tr><td>${k.toUpperCase()}</td><td>${c.base[k]}</td><td data-t="tr${k}"></td><td><b data-t="st${k}"></b></td></tr>`).join('')}</table>
   <p class="note" data-t="info"></p>
-  <div class="acts"><h3>ดูแลและแต่งตัว</h3><button data-a="jelly">ให้เยลลี่<small>4</small></button><button data-a="decor">แต่งตู้</button><button data-a="skinm">เปลี่ยนสกิน</button><button class="${c.fav?'hot':''}" data-a="fav">${c.fav?'★ ตัวโปรด บินตามอยู่':'☆ ติดดาวให้บินตามในโลก'}</button></div>
+  <div class="acts"><h3>ดูแลและแต่งตัว</h3><button data-a="jelly">${G.adultFood}<small>4</small></button><button data-a="decor">แต่งตู้</button><button data-a="skinm">เปลี่ยนสกิน</button><button class="${c.fav?'hot':''}" data-a="fav">${c.fav?'★ ตัวโปรด ตามคุณอยู่':'☆ ติดดาวให้ตามคุณในโลก'}</button></div>
   <div class="acts"><h3 data-t="trainT"></h3><button data-a="train" data-v="atk" data-d="canTrain">ดันขอนไม้ (ATK)</button><button data-a="train" data-v="def" data-d="canTrain">รับแรงปะทะ (DEF)</button><button data-a="train" data-v="spd" data-d="canTrain">ไต่กิ่งไม้ (SPD)</button></div>`}
- return h+'</div>'}
+ const iz=sd.g==='beetle'?[40,75]:[sd.hum[0]+8,sd.hum[1]-6];return h.replace('data-cls="moist"',`data-cls="moist" style="--lo:${iz[0]}%;--w:${iz[1]-iz[0]}%"`)+'</div>'}
 function binds(c){if(!c||c.dead)return{};const m={},chk=S.gm-c.chk<360;
  if(c.stage==='larva'){const n=nut(c);Object.assign(m,{nut:n/1.2,nutT:n>100?'ล้น!':Math.round(n),moist:c.moist,moistT:Math.round(c.moist)+'%',dirt:c.dirt,dirtT:Math.round(c.dirt),heat:c.heat,heatT:Math.round(c.heat),stress:c.stress,stressT:Math.round(c.stress),growth:c.growth,growthT:Math.round(c.growth)+'%'});
   if(chk){m.hp=c.hp;m.hpT=Math.round(c.hp);m.hpC='';m.info=`ขุดดูล่าสุด: หนัก ${weight(c)} กรัม · ${instar(c)} · กินไปแล้ว ${Math.round(eatenT(c))} หน่วย`}
-  else{m.hp=c.hp>70?85:c.hp>40?55:25;m.hpT=c.hp>70?'ดูแข็งแรง':c.hp>40?'ซึม ๆ':'น่าห่วง';m.hpC='fuzzy';m.info='สุขภาพเป็นแค่การประเมินจากภายนอก ขุดดูเพื่อรู้น้ำหนักและสุขภาพจริง (หนอนจะเครียด)'}}
+  else{m.hp=c.hp>70?85:c.hp>40?55:25;m.hpT=c.hp>70?'ดูแข็งแรง':c.hp>40?'ซึม ๆ':'น่าห่วง';m.hpC='fuzzy';m.info='สุขภาพเป็นแค่การประเมินจากภายนอก '+grOf(c.sp).dig+'เพื่อรู้น้ำหนักและสุขภาพจริง (จะเครียด)'}
+  if(c.molt>0)m.info=`กำลังลอกคราบครั้งที่ ${(c.inst||0)+1} (${Math.round((1-c.molt/c.moltMax)*100)}%) หยุดกินชั่วคราว ห้ามปล่อยเหยื่อเป็น และรักษาความชื้นให้พอ`}
  else if(c.stage==='pupa'){Object.assign(m,{moist:c.moist,moistT:Math.round(c.moist)+'%',pupa:c.pupaT/1.8,pupaT:Math.round(c.pupaT/1.8)+'%',hp:c.hp,hpT:Math.round(c.hp)})}
  else{const s=stats(c),e=c.eaten,t=eatenT(c)||1,age=S.gm-c.adultG;Object.assign(m,{hunger:c.hunger,hungerT:Math.round(c.hunger),energy:c.energy,energyT:Math.round(c.energy),inj:c.inj,injT:Math.round(c.inj),age:age/c.life*100,ageT:(age/1440).toFixed(1)+'/'+(c.life/1440).toFixed(1)+' ว.'});
   for(const k of['hp','atk','def','spd']){m['tr'+k]=`+${c.tr[k].toFixed(1)} / ${Math.round(c.base[k]*.25)}`;m['st'+k]=s[k]}
-  m.info=`ขนาด ${c.mm} มม. · สถิติ ชนะ ${c.w} แพ้ ${c.l} · สมัยเป็นหนอนกิน ดินใบไม้ ${Math.round(e.soil/t*100)}% ไม้ผุ ${Math.round(e.wood/t*100)}% เชื้อเห็ด ${Math.round(e.kinshi/t*100)}% โปรตีน ${Math.round(e.protein/t*100)}%`;
+  m.info=`ขนาด ${c.mm} มม. · สถิติ ชนะ ${c.w} แพ้ ${c.l} · ตอนเป็น${grOf(c.sp).juv}กิน ${['soil','wood','kinshi','protein'].map(k=>foodOf(c)[k].n+' '+Math.round(e[k]/t*100)+'%').join(' ')}`;
   m.trainT=`ฝึกฝนวันนี้ ${c.trainN}/3 ครั้ง (ใช้พลังงาน 25 · ฝึกได้ไม่เกิน 25% ของค่าติดตัว)`;m.canTrain=c.trainN<3&&c.energy>=25&&c.hunger>=15}
  return m}
 function updBinds(c){const d=$('#detail');if(!d)return;const m=binds(c);
@@ -540,9 +677,9 @@ function updBinds(c){const d=$('#detail');if(!d)return;const m=binds(c);
  const hb=d.querySelector('[data-cls="hp"]');if(hb)hb.classList.toggle('fuzzy',m.hpC==='fuzzy');
  const a=d.querySelector('[data-alerts]');if(a){const w=warns(c),html=w.length?w.map(x=>`<div>${esc(x)}</div>`).join(''):'<div class="ok">ทุกอย่างเรียบร้อยดี</div>';if(a.innerHTML!==html)a.innerHTML=html}}
 function shopHTML(){const free=S.tanks.filter(t=>!t).length;
- return`<div class="hero"><div><h2>ร้านหนอนด้วง</h2><p>ซื้อหนอนวัย 1 มาเลี้ยงในตู้ว่าง (ตอนนี้ว่าง ${free} ตู้) ด้วงแต่ละชนิดมีธาตุ ค่าพลัง และอาหารที่ชอบต่างกัน ให้อาหารที่ชอบจะโตไวและเกรดดีขึ้น</p></div><span class="chip"><i class="coin"></i>${Math.floor(S.coins)}</span></div>
+ return`<div class="hero"><div><h2>ร้านสัตว์เลี้ยง</h2><p>ซื้อตัวอ่อนวัยแรกมาเลี้ยงในตู้ว่าง (ตอนนี้ว่าง ${free} ตู้) แต่ละชนิดมีธาตุ ค่าพลัง อาหาร และความชื้นที่ต้องการต่างกัน ให้อาหารที่ชอบจะโตไวและเกรดดีขึ้น ทุกตัวต้องเลี้ยงจนโตเต็มวัยก่อนจึงจะใช้สู้ได้</p></div><span class="chip"><i class="coin"></i>${Math.floor(S.coins)}</span></div>
  <h3 style="margin-bottom:8px">ของใช้</h3><div class="inv" style="margin-bottom:18px"><button data-a="buyT" ${S.coins<400?'disabled':''}><span class="big">ตั๋ว</span>ตั๋วกาชา 1 ใบ<small>400</small></button>${['fern','stone','leaf','moss'].map(k=>`<button data-a="buyD" data-v="${k}" ${S.coins<120?'disabled':''}><img class="px dec" src="${decorU(k)}" alt="">${DECOR[k].n}<small>120</small></button>`).join('')}</div>${S.inv.coupon?`<p class="alerts"><span class="ok" style="display:block;padding:6px 10px">มีคูปองหนอนฟรี ${S.inv.coupon} ใบ เลือกสายพันธุ์ไหนก็ได้</span></p>`:''}
- ${S.inv.rlarva?`<div class="card" style="margin-bottom:14px;border-color:#d92a55"><h3>หนอนตาแดงหายาก ×${S.inv.rlarva}</h3><p>ฟักแล้วจะได้หนอนสุ่มสายพันธุ์ ที่โตมาเป็นด้วงตาสีแดงอมชมพู</p><button class="hot" data-a="hatchRed" ${free?'':'disabled'}>ฟักหนอนตาแดง</button></div>`:''}<h3 style="margin-bottom:8px">หนอนด้วง</h3><div class="grid">${SPK.map(k=>{const s=SP[k];return`<div class="card"><div class="pic"><img class="px" src="${adultU(k)}" alt="${s.n}"></div><h3>${s.n}</h3><div>${elTag(s.el)}<span class="tag">${s.t==='horn'?'สายเขา':'สายคีม'}</span><span class="tag">ชอบ${FOOD[s.pref].n}</span></div><p>${s.d}</p><div class="mini"><span>HP ${s.hp}</span><span>ATK ${s.atk}</span><span>DEF ${s.def}</span><span>SPD ${s.spd}</span><span>${s.mm[0]}-${s.mm[1]} มม.</span></div><button class="hot" data-a="buy" data-v="${k}" ${S.coins<s.price||!free?'disabled':''}>ซื้อหนอน<small>${s.price}</small></button>${S.inv.coupon?`<button data-a="buyc" data-v="${k}" ${!free?'disabled':''}>ใช้คูปองหนอน</button>`:''}</div>`}).join('')}</div>`}
+ ${S.inv.rlarva?`<div class="card" style="margin-bottom:14px;border-color:#d92a55"><h3>หนอนตาแดงหายาก ×${S.inv.rlarva}</h3><p>ฟักแล้วจะได้หนอนสุ่มสายพันธุ์ ที่โตมาเป็นด้วงตาสีแดงอมชมพู</p><button class="hot" data-a="hatchRed" ${free?'':'disabled'}>ฟักหนอนตาแดง</button></div>`:''}${Object.entries(TRIBES).map(([tk,T])=>`<h3 style="margin:18px 0 4px">${T.th} · ${T.n}</h3><p class="note" style="margin:0 0 8px">${T.d}</p>${LINEK.filter(l=>LINES[l].tribe===tk).map(l=>`<h3 style="font-size:16px;margin:10px 0 6px;color:var(--amber)">${LINES[l].th} · ${LINES[l].n}${S.line===l?' (สายของคุณ ลด 20%)':''}</h3><div class="grid">${LINES[l].sp.map(k=>{const s=SP[k],G=grOf(k),pr=priceOf(k);return`<div class="card"><div class="pic"><img class="px" src="${adultU(k)}" alt="${s.n}"></div><h3>${s.n}</h3><div>${elTag(s.el)}<span class="tag">${G.meta==='molt'?'ลอกคราบ 5 ครั้ง':'หนอน ดักแด้ ตัวเต็มวัย'}</span><span class="tag">ชอบ${G.food[s.pref].n}</span><span class="tag">ชื้น ${s.hum[0]}-${s.hum[1]}%</span></div><p>${s.d}</p><div class="mini"><span>HP ${s.hp}</span><span>ATK ${s.atk}</span><span>DEF ${s.def}</span><span>SPD ${s.spd}</span><span>${s.mm[0]}-${s.mm[1]} มม.</span><span>อายุ ${s.life} วัน</span></div><button class="hot" data-a="buy" data-v="${k}" ${S.coins<pr||!free?'disabled':''}>ซื้อ${G.juv}<small>${pr}</small></button>${S.inv.coupon?`<button data-a="buyc" data-v="${k}" ${!free?'disabled':''}>ใช้คูปองหนอน</button>`:''}</div>`}).join('')}</div>`).join('')}`).join('')}`}
 const adults=()=>S.tanks.filter(c=>alive(c)&&c.stage==='adult');
 function arenaHTML(){const ad=adults();arenaSel=arenaSel.filter(id=>ad.some(c=>c.id===id));
  const cyc=['wood','earth','water','fire','metal','wood'].map(k=>`<span class="tag el" style="background:${EL[k].c}">${EL[k].n}</span>`).join(' ชนะ ');
@@ -553,11 +690,13 @@ function arenaHTML(){const ad=adults();arenaSel=arenaSel.filter(id=>ad.some(c=>c
  ${coopHTML()}<div class="acts" style="margin-top:14px"><button class="hot" data-a="fight" ${arenaSel.length+(arenaHelper?1:0)===3?'':'disabled'}>เริ่มต่อสู้ในลีก!</button></div>${pvpHTML()}`;
  return h}
 function dexHTML(){const dc=S.dex;
- return`<div class="hero"><div><h2>สารานุกรมด้วง</h2><p>บันทึกความทรงจำของหนอนและด้วงทุกตัวที่จากไป พร้อมภาพ ค่าพลัง วันเกิด วันสิ้นอายุ และสาเหตุ</p></div><span class="chip">${dc.length} บันทึก</span></div>
+ return`<div class="hero"><div><h2>สารานุกรม</h2><p>บันทึกความทรงจำของสัตว์เลี้ยงทุกตัวที่จากไป พร้อมภาพ ค่าพลัง วันเกิด วันสิ้นอายุ และสาเหตุ</p></div><span class="chip">${dc.length} บันทึก</span></div>
  <div class="seen">${SPK.map(k=>`<span class="${S.seen[k]?'':'no'}"><img class="px" src="${adultU(k)}" alt="" style="${S.seen[k]?'':'filter:brightness(0)'}">${S.seen[k]?SP[k].n:'???'}</span>`).join('')}</div>
- ${dc.length?`<div class="grid">${dc.map(e=>{const s=SP[e.sp],img=e.stage==='adult'?adultU(e.sp,e.skin,e.red):e.stage==='pupa'?pupaU(e.sp):larvaU('ok');return`<div class="card"><div class="pic"><img class="px" src="${img}" alt=""></div><h3>${esc(e.name)}${e.red?' · ตาแดง':''}</h3><div><span class="tag">${s.n}</span>${elTag(s.el)}</div><div class="mini"><span>ระยะ ${{larva:'หนอน',pupa:'ดักแด้',adult:'ตัวเต็มวัย'}[e.stage]}</span>${e.stage==='adult'?`<span>เกรด ${e.grade}</span><span>${e.mm} มม.</span>`:`<span>หนัก ${e.wt} ก.</span>`}</div>${e.st?`<div class="mini"><span>HP ${e.st.hp}</span><span>ATK ${e.st.atk}</span><span>DEF ${e.st.def}</span><span>SPD ${e.st.spd}</span><span>ชนะ ${e.w} แพ้ ${e.l}</span></div>`:''}<p>เกิด ${dstr(e.born)} (${clock(e.bornG)})</p><p>สิ้นอายุ ${dstr(e.died)} (${clock(e.diedG)})</p><p>อายุ ${((e.diedG-e.bornG)/1440).toFixed(1)} วันในเกม</p><p style="color:var(--ink)">สาเหตุ: ${esc(CAUSE[e.cause]||e.cause)}</p></div>`}).join('')}</div>`:'<p class="empty">ยังไม่มีด้วงตัวไหนจากไป ขอให้เป็นแบบนี้ไปนาน ๆ</p>'}`}
+ ${dc.length?`<div class="grid">${dc.map(e=>{const s=SP[e.sp],img=e.stage==='adult'?adultU(e.sp,e.skin,e.red):e.stage==='pupa'?pupaU(e.sp):juvThumb(e.sp,'ok');return`<div class="card"><div class="pic"><img class="px" src="${img}" alt=""></div><h3>${esc(e.name)}${e.red?' · ตาแดง':''}</h3><div><span class="tag">${s.n}</span>${elTag(s.el)}</div><div class="mini"><span>ระยะ ${{larva:grOf(e.sp).juv,pupa:'ดักแด้',adult:'ตัวเต็มวัย'}[e.stage]}</span>${e.stage==='adult'?`<span>เกรด ${e.grade}</span><span>${e.mm} มม.</span>`:`<span>หนัก ${e.wt} ก.</span>`}</div>${e.st?`<div class="mini"><span>HP ${e.st.hp}</span><span>ATK ${e.st.atk}</span><span>DEF ${e.st.def}</span><span>SPD ${e.st.spd}</span><span>ชนะ ${e.w} แพ้ ${e.l}</span></div>`:''}<p>เกิด ${dstr(e.born)} (${clock(e.bornG)})</p><p>สิ้นอายุ ${dstr(e.died)} (${clock(e.diedG)})</p><p>อายุ ${((e.diedG-e.bornG)/1440).toFixed(1)} วันในเกม</p><p style="color:var(--ink)">สาเหตุ: ${esc(CAUSE[e.cause]||e.cause)}</p></div>`}).join('')}</div>`:'<p class="empty">ยังไม่มีด้วงตัวไหนจากไป ขอให้เป็นแบบนี้ไปนาน ๆ</p>'}`}
 function helpHTML(){return`<div class="help">
-<section><h3>โลกเปิด</h3><ul><li>แท็บ "โลก" คือหมู่บ้านที่เดินเล่นได้ เดินไปหน้าประตูอาคารแล้วกด E/Space หรือแตะปุ่ม "เข้า" เพื่อเปิดเมนูนั้น เช่น ร้านค้า ถ้ำดันเจี้ยน สังเวียน ตลาด</li><li>แต่งตัวละครได้ที่ปุ่ม "แต่งตัวละคร" มุมซ้ายบน</li><li>ติดดาวด้วงโตเต็มวัยที่บ้านฟาร์ม 1 ตัว แล้วด้วงจะบินตามคุณ ผู้เล่นคนอื่นก็เห็นด้วย</li><li>เมื่อออนไลน์ จะเห็นผู้เล่นคนอื่นเดินอยู่ในโลก แตะตัวเขาเพื่อเยี่ยมฟาร์ม</li></ul></section>
+<section><h3>โลกเปิด</h3><ul><li>แท็บ "โลก" คือหมู่บ้านที่เดินเล่นได้ เดินไปหน้าประตูอาคารแล้วกด E/Space หรือแตะปุ่ม "เข้า" เพื่อเปิดเมนูนั้น เช่น ร้านค้า ถ้ำดันเจี้ยน สังเวียน ตลาด</li><li>แต่งตัวละครได้ที่ปุ่ม "แต่งตัวละคร" มุมซ้ายบน</li><li>ติดดาวสัตว์เลี้ยงโตเต็มวัยที่บ้านฟาร์ม 1 ตัว แล้วมันจะตามคุณไปทุกที่ ผู้เล่นคนอื่นก็เห็นด้วย</li><li>แถบเมนูถูกแทนด้วยอาคารในโลกทั้งหมด ในแต่ละอาคารมีปุ่ม "กลับไปเดินในโลก" อยู่ด้านบน</li><li>เมื่อออนไลน์ จะเห็นผู้เล่นคนอื่นเดินอยู่ในโลก แตะตัวเขาเพื่อเยี่ยมฟาร์ม</li></ul></section>
+<section><h3>เผ่าและสาย</h3><ul><li>เผ่าแมลง (Insecta): สาย Beetlezer ด้วงกว่าง · Stagbeetlezer ด้วงคีม · Mantiszer ตั๊กแตนตำข้าว</li><li>เผ่าแมง (Archana): สาย Spiderzer แมงมุม · Scorpizer แมงป่อง ทุกการโจมตีติดพิษอ่อน ๆ เสีย 3% ของ HP สูงสุดอีก 2 ตา</li><li>เผ่าปีกบาง (Hymenopta): สาย Waspzer ต่อ · Beezer แมลงภู่ เร็วแต่เลือดน้อยและอายุสั้น</li><li>เลือกสายได้ตอนสร้างตัวละคร ซื้อตัวอ่อนในสายตัวเองลด 20%</li></ul></section>
+<section><h3>เลี้ยงแต่ละกลุ่มต่างกัน</h3><ul><li>ด้วง ต่อ และแมลงภู่ เปลี่ยนรูปร่างสมบูรณ์: ตัวอ่อน ดักแด้ แล้วเป็นตัวเต็มวัย</li><li>ตั๊กแตนตำข้าว แมงมุม และแมงป่อง ไม่มีดักแด้ แต่ลอกคราบ 5 ครั้ง ระหว่างลอกคราบจะหยุดกิน ถ้ามีเหยื่อเป็นค้างในตู้อาจถูกกัดตาย และถ้าแห้งเกินไปคราบจะติด</li><li>แต่ละชนิดชอบความชื้นต่างกัน เช่น แมงป่องทะเลทรายต้องแห้ง แมงป่องช้างและตั๊กแตนตำข้าวกล้วยไม้ต้องชื้น ดูช่วงประบนแถบความชื้น</li></ul></section>
 <section><h3>วงจรชีวิต</h3><ul><li>หนอน: เติมอาหารลงดิน พ่นน้ำให้ชื้นพอดี (40-75%) เปลี่ยนดินเมื่อขี้หนอนเยอะ เมื่อโตครบ 100% จะเข้าดักแด้</li><li>ดักแด้: ใช้เวลาแค่ 3 ชั่วโมงในเกม ห้ามรบกวน</li><li>ด้วงโตเต็มวัย: ค่าพลังมาจากการเลี้ยงตอนเป็นหนอน ยิ่งสุขภาพดีตลอดและได้อาหารที่ชอบ ยิ่งได้เกรดสูง (D ถึง S) ด้วงมีอายุขัย 5-10 วันในเกม</li></ul></section>
 <section><h3>หนอนตายได้จากอะไรบ้าง</h3><ul><li>อาหารหมดนานเกินไป · ดินแห้งหรือแฉะเกิน · ใส่ปุ๋ยโปรตีนหรืออาหารล้นจนดินหมักร้อน</li><li>ดินสกปรกและชื้นจัดจนเกิดเชื้อราเขียว หรือมีไรศัตรู (เปลี่ยนดินเพื่อรักษา)</li><li>ขุดดูบ่อยจนเครียด · แอบดูดักแด้จนห้องพัง</li></ul></section>
 <section><h3>ฝึกฝนแบบมีเพดาน</h3><ul><li>ฝึกได้วันละ 3 ครั้ง ใช้พลังงานและความอิ่ม</li><li>ค่าที่ฝึกเพิ่มได้ไม่เกิน 25% ของค่าติดตัว และยิ่งใกล้เพดานยิ่งขึ้นช้า ด้วงที่เลี้ยงมาไม่ดีจึงฝึกให้เก่งเกินไม่ได้</li><li>ฝึกตอนบาดเจ็บหรือเหนื่อยจัดเสี่ยงบาดเจ็บเพิ่ม</li></ul></section>
@@ -567,7 +706,7 @@ function helpHTML(){return`<div class="help">
 <section><h3>เวลาและการบันทึก</h3><ul><li>1 วินาทีจริง = 1 นาทีในเกม ที่ความเร็ว x1 เร่งได้ถึง x12 หรือกดหยุด</li><li>เกมบันทึกในเบราว์เซอร์นี้อัตโนมัติ ตอนปิดเกม เวลาจะเดินต่อสูงสุด 6 ชั่วโมงในเกม</li></ul><div class="acts" style="margin-top:10px"><button class="bad" data-a="reset">เริ่มเกมใหม่ทั้งหมด</button></div></section></div>`}
 
 /* ---------- modal helpers ---------- */
-function openModal(html){busy=true;$('#backW').hidden=true;const m=$('#modal');m.innerHTML=html;m.hidden=false}
+function openModal(html){busy=true;const m=$('#modal');m.innerHTML=html;m.hidden=false}
 function closeModal(){busy=false;stopLoop();const m=$('#modal');m.hidden=true;m.innerHTML='';render(true)}
 let loopId=0;const stopLoop=()=>{cancelAnimationFrame(loopId);loopId=0;keyH=null};
 let keyH=null;
@@ -580,15 +719,15 @@ const ACT={
  tab(v){tab=v;lastKey='';render(true)},
  sel(v){sel=+v;render()},
  speed(v){S.speed=+v;save();render()},
- buyc(k){if(!(S.inv.coupon>0))return;if(!S.tanks.some(t=>!t))return toast('ตู้เต็มแล้ว',1);S.inv.coupon--;S.coins+=SP[k].price;ACT.buy(k)},
+ buyc(k){if(!(S.inv.coupon>0))return;if(!S.tanks.some(t=>!t))return toast('ตู้เต็มแล้ว',1);S.inv.coupon--;S.coins+=priceOf(k);ACT.buy(k)},
  hatchRed(){if(!(S.inv.rlarva>0))return;const i=S.tanks.findIndex(t=>!t);if(i<0)return toast('ตู้เต็มแล้ว',1);S.inv.rlarva--;const k=pick(SPK),c=newLarva(k,true);S.tanks[i]=c;sel=i;log(`ฟักหนอนตาแดงได้${SP[k].n} ตั้งชื่อว่า ${c.name}`);toast(`ได้หนอนตาแดง: ${SP[k].n}!`);tab='farm';save();render(true)},
  buyT(){if(!pay(400))return;S.tickets++;toast('ได้ตั๋วกาชา 1 ใบ');save();render()},
  buyD(k){if(!DECOR[k]||!pay(120))return;S.inv.decor[k]=(S.inv.decor[k]||0)+1;toast(`ได้${DECOR[k].n}แล้ว`);save();render()},
- buy(k){const i=S.tanks.findIndex(t=>!t);if(i<0)return toast('ตู้เต็มแล้ว',1);if(!pay(SP[k].price))return;const c=newLarva(k);S.tanks[i]=c;sel=i;log(`ซื้อหนอน${SP[k].n}มาเลี้ยงในตู้ ${i+1} ตั้งชื่อว่า ${c.name}`);toast(`ได้หนอน${SP[k].n}แล้ว อยู่ตู้ ${i+1}`);tab='farm';save();render(true)},
- feed(k){const c=cur();if(!alive(c)||c.stage!=='larva')return;if(!pay(FOOD[k].price))return;c.mix[k]+=25;if(k==='protein'){c.heat+=22;if(c.heat>45)toast('ดินร้อนขึ้นมาก! ระวังหนอนตาย',1)}if(nut(c)>100)toast('อาหารเกินความจุ จะบูดและทำให้ดินร้อน',1);log(`${c.name}: เติม${FOOD[k].n}`);qp('feed');save();render()},
+ buy(k){const i=S.tanks.findIndex(t=>!t);if(i<0)return toast('ตู้เต็มแล้ว',1);if(!pay(priceOf(k)))return;const c=newLarva(k);S.tanks[i]=c;sel=i;log(`ซื้อ${grOf(k).juv}${SP[k].n}มาเลี้ยงในตู้ ${i+1} ตั้งชื่อว่า ${c.name}`);toast(`ได้${grOf(k).juv}${SP[k].n}แล้ว อยู่ตู้ ${i+1}`);tab='farm';save();render(true)},
+ feed(k){const c=cur();if(!alive(c)||c.stage!=='larva')return;const F=foodOf(c),G=grOf(c.sp);if(!pay(F[k].price))return;c.mix[k]+=25;if(G.meta==='molt'){c.heat+=k==='protein'?16:9;if(c.molt>0)toast('กำลังลอกคราบอยู่! เหยื่อเป็นอาจกัดตัวที่ยังนิ่ม',1)}else if(k==='protein'){c.heat+=22;if(c.heat>45)toast(SP[c.sp].g==='beetle'?'ดินร้อนขึ้นมาก! ระวังหนอนตาย':'อาหารเริ่มบูด! ระวังตัวอ่อนติดเชื้อ',1)}if(nut(c)>100)toast('อาหารเกินความจุ จะบูดและเน่าเสีย',1);log(`${c.name}: ${G.feedT} ${F[k].n}`);qp('feed');save();render()},
  mist(){const c=cur();if(!alive(c))return;c.moist=Math.min(100,c.moist+18);if(c.moist>82)toast('ดินแฉะเกินไปแล้ว',1);qp('mist');render()},
  clean(){const c=cur();if(!alive(c)||c.stage!=='larva')return;if(!pay(10))return;c.dirt=0;c.moist=58;c.heat=0;c.stress+=20;const n=nut(c);for(const k in c.mix)c.mix[k]*=.5;
-  const pref=SP[c.sp].t==='jaw'?'wood':'soil';c.mix[pref]+=12;
+  const sd=SP[c.sp],pref=sd.g==='beetle'?(sd.t==='jaw'?'wood':'soil'):sd.pref;c.mix[pref]+=12;if(sd.g!=='beetle')c.moist=Math.round((sd.hum[0]+sd.hum[1])/2);
   if(c.dis==='mites'){c.dis=null;toast('กำจัดไรได้แล้ว')}else if(c.dis==='mold'){if(c.hp>35&&R()<.65){c.dis=null;toast('กำจัดเชื้อราได้ทันเวลา!')}else toast('เชื้อราลามเข้าตัวหนอนแล้ว รักษาไม่หาย',1)}
   log(`${c.name}: เปลี่ยนดินใหม่ (หนอนเครียดเล็กน้อย)`);save();render()},
  dig(){const c=cur();if(!alive(c)||c.stage!=='larva')return;c.chk=S.gm;c.stress+=30;if(c.stress>65)toast('หนอนเครียดมาก อย่าขุดบ่อย',1);log(`${c.name}: ขุดดู หนัก ${weight(c)} กรัม`);render()},
@@ -644,9 +783,9 @@ function openTrain(c,kind){const T={atk:['ดันขอนไม้','กด "
 /* ---------- battle ---------- */
 let B=null;
 function gradeOf(q){return q>=1.05?'S':q>=.95?'A':q>=.85?'B':q>=.72?'C':'D'}
-function reelFor(u){const at=spOf(u.sp).t==='horn'?'lift':'pinch',r=['tackle',at,'tackle','special','guard',at,'crit','miss'];
+function reelFor(u){const at={horn:'lift',jaw:'pinch',mantis:'slash',spider:'bite',scorp:'sting',wasp:'sting',bee:'sting'}[spOf(u.sp).t]||'pinch',r=['tackle',at,'tackle','special','guard',at,'crit','miss'];
  if(u.grade==='S')r[7]='tackle';if(u.grade==='D')r[0]='miss';if(u.inj>=40)r[5]='miss';return r}
-function mkUnit(side,o){const u={side,red:!!o.red,skin:o.skin||'',guest:!!o.guest,name:o.name,sp:o.sp,el:spOf(o.sp).el,grade:o.grade,inj:o.inj||0,max:o.hp,hp:o.hp,atk:o.atk,def:o.def,spd:o.spd,src:o.src,guard:false,stun:false,bleed:0,defMul:1};u.reel=reelFor(u);u.off=Math.floor(R()*8);return u}
+function mkUnit(side,o){const u={side,red:!!o.red,skin:o.skin||'',guest:!!o.guest,name:o.name,sp:o.sp,el:spOf(o.sp).el,grade:o.grade,inj:o.inj||0,max:o.hp,hp:o.hp,atk:o.atk,def:o.def,spd:o.spd,src:o.src,guard:false,stun:false,bleed:0,psn:0,defMul:1};u.reel=reelFor(u);u.off=Math.floor(R()*8);return u}
 function startBattle(team,tier,opts={}){const P=team.map(c=>{if(c.snap)return mkUnit('p',c);const s=stats(c),m=1-c.inj/250;return mkUnit('p',{red:c.red,skin:c.skin,name:c.name,sp:c.sp,grade:c.grade,inj:c.inj,hp:Math.round(s.hp*(1-c.inj/200)),atk:s.atk*m,def:s.def*m,spd:s.spd*m,src:c})});
  const E=opts.enemy?opts.enemy.map(o=>mkUnit('e',o)):[0,1,2].map(()=>{const k=pick(SPK),sd=SP[k],q=.72+.1*tier+rnd(-.05,.05);return mkUnit('e',{name:pick(ENAMES),sp:k,grade:gradeOf(q),hp:Math.round(sd.hp*q),atk:sd.atk*q,def:sd.def*q,spd:sd.spd*q})});
  B={tier,dungeon:!!opts.dungeon,pvp:opts.pvp||null,helper:opts.helper||null,units:[...E,...P],queue:[],cur:null,target:E[0],spinning:false,pos:0,vel:8,over:false,log:[],msg:'เริ่มการต่อสู้!',auto:0};
@@ -661,6 +800,7 @@ function nextTurn(){if(!B||B.over)return;if(!aliveS('e').length)return endBattle
  if(!B.queue.length)B.queue=B.units.filter(u=>u.hp>0).map(u=>[u,u.spd*rnd(.85,1.15)]).sort((a,b)=>b[1]-a[1]).map(a=>a[0]);
  const u=B.queue.shift();if(u.hp<=0)return nextTurn();
  if(u.bleed>0){const d=Math.max(1,Math.round(u.max*.05));u.hp=Math.max(0,u.hp-d);u.bleed--;pop(u,d);say(`${u.name} เลือดออกจากบาดแผล เสีย ${d}`);if(u.hp<=0){say(`${u.name} ล้มลง!`);return setTimeout(nextTurn,800)}}
+ if(u.psn>0){const d=Math.max(1,Math.round(u.max*.03));u.hp=Math.max(0,u.hp-d);u.psn--;pop(u,d);say(`${u.name} โดนพิษ เสีย ${d}`);if(u.hp<=0){say(`${u.name} ล้มลง!`);return setTimeout(nextTurn,800)}}
  if(u.stun){u.stun=false;say(`${u.name} ชาจนขยับไม่ได้ เสียตานี้`);return setTimeout(nextTurn,900)}
  B.cur=u;B.vel=clamp(9-(u.spd-20)*.12,5,12);B.pos=u.off+R()*8;B.spinning=true;
  if(u.side==='e'){B.auto=performance.now()+rnd(700,1300);say(`ตาของ ${u.name} (ฝ่ายตรงข้าม)`)}else{if(!B.target||B.target.hp<=0)B.target=aliveS('e')[0];say(`ตาของ ${u.name}! แตะการ์ดศัตรูเพื่อเลือกเป้า แล้วกด หยุด!`)}
@@ -670,7 +810,7 @@ function doStop(){B.spinning=false;const slip=R()<.25?1:0,to=Math.floor(B.pos)+s
 function resolve(){const u=B.cur,k=u.reel[((Math.floor(B.pos)%8)+8)%8];u.off=Math.floor(B.pos)%8;act(u,k);drawBattle();setTimeout(nextTurn,950)}
 function pop(u,d){const i=B.units.indexOf(u),el=document.querySelector(`[data-bu="${i}"]`);if(!el)return;el.classList.remove('hit');void el.offsetWidth;el.classList.add('hit');const n=document.createElement('span');n.className='dmg';n.textContent='-'+d;el.appendChild(n);setTimeout(()=>n.remove(),900)}
 function hit(a,t,p,o={}){let def=t.def*t.defMul;if(o.pierce)def*=.5;const em=elMult(a.el,t.el);let d=p*(a.atk/(a.atk+def))*2*em*rnd(.9,1.1);let g='';if(t.guard&&!o.pierce){d*=.5;t.guard=false;g=' (การ์ดรับไว้ได้ครึ่งหนึ่ง)'}
- d=Math.max(1,Math.round(d));t.hp=Math.max(0,t.hp-d);pop(t,d);return{d,txt:`${t.name} เสีย ${d}${em>1?' แพ้ทางธาตุ แรงขึ้น!':em<1?' ธาตุต้านทานไว้':''}${g}${t.hp<=0?` · ${t.name} ล้มลง!`:''}`}}
+ d=Math.max(1,Math.round(d));t.hp=Math.max(0,t.hp-d);pop(t,d);let ps='';if(t.hp>0&&tribeOf(a.sp)==='archana'){t.psn=2;ps=' · ติดพิษ'}return{d,txt:`${t.name} เสีย ${d}${em>1?' แพ้ทางธาตุ แรงขึ้น!':em<1?' ธาตุต้านทานไว้':''}${g}${ps}${t.hp<=0?` · ${t.name} ล้มลง!`:''}`}}
 function act(u,k){const foes=B.units.filter(x=>x.side!==u.side&&x.hp>0);if(!foes.length)return;
  let t;if(u.side==='p')t=B.target&&B.target.hp>0?B.target:foes[0];else t=R()<.6?foes.slice().sort((a,b)=>a.hp-b.hp)[0]:pick(foes);
  const sk=spOf(u.sp).sk;
@@ -1055,7 +1195,7 @@ function wBuild(){if(WG)return WG;
  const WAT=[];for(let i=0;i<T.length;i++)if(T[i]===2)WAT.push(i);
  return WG={T,SOL,OBJ,gr,WAT}}
 /* world state */
-let WS=null,WCV=null,WZ=2,WVW=0,WVH=0,wCam={x:0,y:0},wKeys={},wPad='',wPath=null,wGoal=null,wNear=null,wPet=null,wT=0,WP={},wLast='',wLastT=0,wSay=null,avDraft=null,avTimer=0;
+let avLine='',WS=null,WCV=null,WZ=2,WVW=0,WVH=0,wCam={x:0,y:0},wKeys={},wPad='',wPath=null,wGoal=null,wNear=null,wPet=null,wT=0,WP={},wLast='',wLastT=0,wSay=null,avDraft=null,avTimer=0;
 const favB=()=>S.tanks.find(c=>alive(c)&&c.stage==='adult'&&c.fav);
 function wSolid(px,py){const x=Math.floor(px/TS),y=Math.floor(py/TS);if(x<0||y<0||x>=MW||y>=MH)return true;return!!WG.SOL[y*MW+x]}
 function wFree(x,y){return!wSolid(x-4,y-4)&&!wSolid(x+4,y-4)&&!wSolid(x-4,y)&&!wSolid(x+4,y)}
@@ -1079,7 +1219,7 @@ function wInit(){wBuild();if(!WS){const p=S.wpos&&wFreeAt(S.wpos)?S.wpos:SPAWN;W
  const pad=$('#wpad');pad.onpointerdown=e=>{const b=e.target.closest('[data-pad]');if(b){wPad=b.dataset.pad;e.preventDefault()}};
  const up=()=>wPad='';pad.onpointerup=up;pad.onpointerleave=up;pad.onpointercancel=up;
  const f=$('#wchat');if(f)f.onsubmit=e=>{e.preventDefault();const t=$('#wsay').value.trim();if(!t)return;sendChat(t);wSay={x:t.slice(0,80),t:Date.now()};$('#wsay').value=''};
- if(!S.avatar)setTimeout(()=>{if(tab==='world'&&!busy&&!S.avatar)ACT.avatar()},200);
+ if(!S.avatar||!S.line)setTimeout(()=>{if(tab==='world'&&!busy&&(!S.avatar||!S.line))ACT.avatar()},200);
  wHud()}
 function wFreeAt(p){wBuild();return p&&isFinite(p.x)&&isFinite(p.y)&&wFree(p.x,p.y)}
 function wHud(){const o=$('#wOn');if(!o)return;const n=Object.keys(WP).length;o.textContent=online?`ผู้เล่นใกล้ ๆ ${n} คน`:'ออฟไลน์ เห็นแค่ตัวเอง'}
@@ -1123,8 +1263,8 @@ function wDraw(t){const cv=WCV,wr=$('#wwrap');if(!cv||!wr)return;const dpr=devic
  const tag=(txt,x,y,bg,fg)=>{const sx=(x-wCam.x)*WZ,sy=(y-wCam.y)*WZ;if(sx<-200||sx>W+200||sy<-40||sy>H+40)return;const w=g.measureText(txt).width+fs*.9,h=fs*1.5;g.fillStyle=bg;g.fillRect(Math.round(sx-w/2),Math.round(sy-h/2),Math.round(w),Math.round(h));g.fillStyle=fg;g.fillText(txt,sx,sy+1)};
  for(const Lc of LOCS){let n=Lc.n;if(Lc.k==='raid'&&raidNow())n+=' · บอสโผล่แล้ว!';tag(n,Lc.left+Lc.cv.width/2,Lc.top-6,wNear===Lc?'#ffb627':'#140c06cc',wNear===Lc?'#2a1606':'#ffe7b0')}
  const now=Date.now();
- for(const id in WP){const o=WP[id];tag(o.nick||'ผู้เล่น',o.x,o.y-31,'#00000099','#ffffff');const m=CHAT.find(c=>c.nick===o.nick&&now-c.t<7000);if(m)tag(m.x.slice(0,40),o.x,o.y-41,'#fff6e0','#2a1606')}
- if(online&&S.nick)tag(S.nick,WS.x,WS.y-31,'#00000099','#ffd040');
+ for(const id in WP){const o=WP[id];tag((o.nick||'ผู้เล่น')+(o.line?' · '+LINES[o.line].n:''),o.x,o.y-31,'#00000099','#ffffff');const m=CHAT.find(c=>c.nick===o.nick&&now-c.t<7000);if(m)tag(m.x.slice(0,40),o.x,o.y-41,'#fff6e0','#2a1606')}
+ if(S.nick)tag(S.nick+(S.line?' · '+LINES[S.line].n:''),WS.x,WS.y-31,'#00000099','#ffd040');
  if(wSay&&now-wSay.t<7000)tag(wSay.x.slice(0,40),WS.x,WS.y-41,'#fff6e0','#2a1606')}
 function wLocFx(g,L,t){const x=L.left,y=L.top,bl=Math.floor(t*3)%2;
  const bang=(bx,by)=>{g.fillStyle='#1a0f0a';g.fillRect(bx-3,by-11-bl,7,13);g.fillStyle='#ef5a3f';g.fillRect(bx-2,by-10-bl,5,11);g.fillStyle='#fff';g.fillRect(bx-1,by-9-bl,3,6);g.fillRect(bx-1,by-2-bl,3,2)};
@@ -1134,10 +1274,10 @@ function wLocFx(g,L,t){const x=L.left,y=L.top,bl=Math.floor(t*3)%2;
  if(L.k==='raid'&&raidNow()){g.globalCompositeOperation='lighter';g.fillStyle=`rgba(255,60,90,${.25+.2*Math.sin(t*5)})`;pxEll(g,x+56,y+16,10+bl,14+bl,g.fillStyle);g.globalCompositeOperation='source-over';bang(x+56,y-2)}
  if(L.k==='dungeon')for(const tx of[28,82]){const fl=Math.floor(t*10+tx)%3;g.fillStyle='#ff6a1a';g.fillRect(x+tx-1,y+73-fl,5,5+fl);g.fillStyle='#ffd040';g.fillRect(x+tx,y+75-fl,3,3)}}
 let wPushing=false;
-async function wPush(){if(!online||!canWrite||!WS||wPushing||document.hidden)return;const now=Date.now();if(now-wLastT<1500)return;const fav=favB(),body={nick:S.nick||'ผู้เล่น',look:S.avatar||cleanLook({}),x:Math.round(WS.x),y:Math.round(WS.y),d:WS.dir,pet:fav?{sp:fav.sp,skin:fav.skin||'',red:!!fav.red}:null},j=JSON.stringify(body);if(j===wLast&&now-wLastT<20000)return;
+async function wPush(){if(!online||!canWrite||!WS||wPushing||document.hidden)return;const now=Date.now();if(now-wLastT<1500)return;const fav=favB(),body={nick:S.nick||'ผู้เล่น',look:{...(S.avatar||cleanLook({})),ln:LINEK.indexOf(S.line)},x:Math.round(WS.x),y:Math.round(WS.y),d:WS.dir,pet:fav?{sp:fav.sp,skin:fav.skin||'',red:!!fav.red}:null},j=JSON.stringify(body);if(j===wLast&&now-wLastT<20000)return;
  wLast=j;wLastT=now;wPushing=true;try{await DB.doc('world/'+ME).set({...body,t:now})}catch(e){}wPushing=false}
 function worldNet(db){db.collection('world').orderBy('t','desc').limit(40).onSnapshot(sn=>{const now=Date.now(),seen={};for(const d of sn.docs){if(d.id===ME)continue;const x=d.data()||{},t=vNum(x.t,0,9e15);if(Math.abs(now-t)>180000)continue;seen[d.id]=1;
-  const tx=vNum(x.x,0,MW*TS),ty=vNum(x.y,0,MH*TS),o=WP[d.id]||(WP[d.id]={x:tx,y:ty,dir:0});o.nick=String(x.nick||'').slice(0,20);o.look=cleanLook(x.look);o.tx=tx;o.ty=ty;o.d=Math.floor(vNum(x.d,0,3));o.t=t;const pt=x.pet;o.pet=pt&&SP[pt.sp]?{sp:pt.sp,skin:SKINS[pt.skin]?pt.skin:'',red:!!pt.red}:null}
+  const tx=vNum(x.x,0,MW*TS),ty=vNum(x.y,0,MH*TS),o=WP[d.id]||(WP[d.id]={x:tx,y:ty,dir:0});o.nick=String(x.nick||'').slice(0,20);o.look=cleanLook(x.look);o.line=LINEK[Math.floor(vNum(x.look&&x.look.ln,-1,LINEK.length-1))]||'';o.tx=tx;o.ty=ty;o.d=Math.floor(vNum(x.d,0,3));o.t=t;const pt=x.pet;o.pet=pt&&SP[pt.sp]?{sp:pt.sp,skin:SKINS[pt.skin]?pt.skin:'',red:!!pt.red}:null}
   for(const id in WP)if(!seen[id])delete WP[id];wHud()},()=>{});
  setInterval(()=>{const now=Date.now();for(const id in WP)if(now-WP[id].t>180000)delete WP[id]},30000);
  addEventListener('pagehide',()=>{if(online&&canWrite&&ME)try{DB.doc('world/'+ME).delete()}catch(e){}})}
@@ -1150,18 +1290,20 @@ document.addEventListener('keyup',e=>{const k=e.key.length===1?e.key.toLowerCase
 addEventListener('blur',()=>{wKeys={};wPad=''});
 /* avatar editor */
 function avatarHTML(){const L=avDraft;return`<div class="box" style="width:min(620px,100%)"><h2>แต่งตัวละคร</h2><div class="avwrap"><canvas id="avPrev" class="px" width="96" height="40"></canvas><div class="avopts">${AVK.map(k=>{const[n,vals]=AVO[k],v=vals[L[k]],sw=v[0]==='#';return`<div class="avrow"><span>${n}</span><button type="button" data-a="avo" data-v="${k}|-1" aria-label="ก่อนหน้า">◀</button><b>${sw?`<i class="sw" style="background:${v}"></i>`:esc(v)}</b><button type="button" data-a="avo" data-v="${k}|1" aria-label="ถัดไป">▶</button></div>`}).join('')}</div></div>
+ <h3 style="color:var(--amber)">เลือกเผ่าและสาย ${S.line?'':'(เลือกครั้งแรกได้ตัวอ่อนของสายฟรี 1 ตัว)'}</h3><div class="tribes">${Object.entries(TRIBES).map(([tk,T])=>`<div class="card ${avLine&&LINES[avLine].tribe===tk?'pick on':''}"><b>${T.th} · ${T.n}</b><p>${T.d}</p><div class="lines">${LINEK.filter(l=>LINES[l].tribe===tk).map(l=>`<button type="button" class="${avLine===l?'hot':''}" data-a="avline" data-v="${l}">${LINES[l].n}<br><small style="margin:0">${LINES[l].th}</small></button>`).join('')}</div></div>`).join('')}</div><p class="note">สายของคุณได้ส่วนลด 20% เมื่อซื้อตัวอ่อนในสายนั้น ยังเลี้ยงชนิดอื่นได้ตามปกติ</p>
  <label>ชื่อที่แสดงในโลก<input type="text" id="avNick" maxlength="20" value="${esc(S.nick||'')}" placeholder="ตั้งชื่อตัวละคร"></label>
- <div class="row"><button type="button" data-a="avrand">สุ่ม</button>${S.avatar?'<button type="button" data-a="close">ยกเลิก</button>':''}<button class="hot" type="button" data-a="avsave">${S.avatar?'บันทึก':'เริ่มผจญภัย'}</button></div></div>`}
+ <div class="row"><button type="button" data-a="avrand">สุ่ม</button>${S.avatar&&S.line?'<button type="button" data-a="close">ยกเลิก</button>':''}<button class="hot" type="button" data-a="avsave" ${avLine?'':'disabled'}>${S.avatar&&S.line?'บันทึก':'เริ่มผจญภัย'}</button></div></div>`}
 function avPaint(){const cv=$('#avPrev');if(!cv){clearInterval(avTimer);avTimer=0;return}const g=cv.getContext('2d');g.imageSmoothingEnabled=false;g.clearRect(0,0,96,40);const f=[1,0,3,0][Math.floor(Date.now()/160)%4];
  [0,2,1,3].forEach((d,i)=>{const c=avC(avDraft,d===3?2:d,f),x=i*24+3;pxEll(g,x+9,36,5,2,'#00000055');if(d===3){g.save();g.translate(x+18,0);g.scale(-1,1);g.drawImage(c,0,11);g.restore()}else g.drawImage(c,x,11)})}
 function avOpen(){const nk=$('#avNick'),keep=nk?nk.value:null;openModal(avatarHTML());if(keep!=null)$('#avNick').value=keep;avPaint();if(!avTimer)avTimer=setInterval(avPaint,160)}
 Object.assign(ACT,{
  world(){ACT.tab('world')},
  wenter(k){wEnter(k)},
- avatar(){avDraft=cleanLook(S.avatar||randLook());avOpen()},
+ avatar(){avDraft=cleanLook(S.avatar||randLook());avLine=S.line||'';avOpen()},
+ avline(v){if(LINES[v]){avLine=v;avOpen()}},
  avo(v){const[k,d]=String(v).split('|'),n=AVO[k][1].length;avDraft[k]=(avDraft[k]+(+d)+n)%n;avOpen()},
  avrand(){avDraft=randLook();avOpen()},
- avsave(){const nk=($('#avNick')||{}).value;if(nk&&nk.trim()){S.nick=nk.trim().slice(0,20);pushProfile()}S.avatar=cleanLook(avDraft);if(!S.nick)S.nick='นักเลี้ยง'+Math.floor(R()*9000+1000);clearInterval(avTimer);avTimer=0;save();closeModal();wLast='';wLastT=0;toast('บันทึกตัวละครแล้ว')},
+ avsave(){const nk=($('#avNick')||{}).value;if(nk&&nk.trim()){S.nick=nk.trim().slice(0,20);pushProfile()}S.avatar=cleanLook(avDraft);if(LINES[avLine]&&S.line!==avLine){S.line=avLine;if(!S.lineGift){S.lineGift=1;const st=LINES[avLine].start,i=S.tanks.findIndex(t=>!t);if(i>=0){const c=newLarva(st);S.tanks[i]=c;log(`ของขวัญสาย ${LINES[avLine].n}: ได้${grOf(st).juv}${SP[st].n} อยู่ตู้ ${i+1}`);setTimeout(()=>toast(`ของขวัญสาย ${LINES[avLine].n}: ได้${grOf(st).juv}${SP[st].n} ไปดูที่บ้านฟาร์มได้เลย`),600)}}}if(!S.nick)S.nick='นักเลี้ยง'+Math.floor(R()*9000+1000);clearInterval(avTimer);avTimer=0;save();closeModal();wLast='';wLastT=0;toast('บันทึกตัวละครแล้ว')},
  fav(){const c=cur();if(!alive(c)||c.stage!=='adult')return;const on=!c.fav;for(const t of S.tanks)if(t)t.fav=false;c.fav=on;toast(on?`${c.name} เป็นตัวโปรดแล้ว จะบินตามคุณในโลก`:'เลิกติดดาวแล้ว');save();render(true)}});
 
 /* ---------- loop ---------- */
