@@ -8,7 +8,9 @@
 //     bridge.js provides window.claude.use('user'|'db') on top of Firebase, so the game's
 //     existing online code (friends, chat, market, raid, PVP) runs unchanged.
 //  2. Exposes a tiny hook (window.BeetleGame) just before boot() so the premium gem shop
-//     can hand cosmetics it bought server-side to the game.
+//     can hand cosmetics it bought server-side to the game, and the home-screen widget
+//     can read the rearing boxes and run care actions (game code lives inside a { } block,
+//     so its variables are not on window).
 //  3. Makes the daily reset, raid boss and market hours follow Thai time (UTC+7) on every
 //     phone, so they match the server wherever the player is.
 //  4. Rewrites the offline hints that mention claude.ai.
@@ -20,13 +22,23 @@ import { dirname, join } from 'node:path';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const MARK = '<!-- beetle-platform -->';
 
-export function wire(html) {
-  if (html.includes(MARK)) return html;
-  if (!html.includes('</head>')) throw new Error('no </head> found');
+// Names the widget may read. Older game versions lack some, so each one is guarded.
+const PEEK = ['ACT', 'SP', 'FOOD', 'clock', 'grOf', 'foodOf', 'binds', 'warns', 'stageLabel', 'thumb', 'toast'];
+const HOOK = 'window.BeetleGame={grant(items){for(const it of items)grant(it);save();render(true)},name:it=>itemName(it),save:()=>{save()},state:()=>S,' +
+  `peek:()=>({S,busy,${PEEK.map(n => `${n}:typeof ${n}==='undefined'?undefined:${n}`).join(',')}})};/*beetle-hook*/\n`;
+
+// Puts the current hook just before boot(); replaces an older hook if there is one.
+export function hook(html) {
+  html = html.replace(/window\.BeetleGame=\{.*\};(\/\*beetle-hook\*\/)?\n/, '');
   const boot = html.lastIndexOf('boot();');
   if (boot < 0) throw new Error('boot(); not found – game structure changed, update sync-game.mjs');
-  const hook = 'window.BeetleGame={grant(items){for(const it of items)grant(it);save();render(true)},name:it=>itemName(it),save:()=>{save()},state:()=>S};\n';
-  html = html.slice(0, boot) + hook + html.slice(boot);
+  return html.slice(0, boot) + HOOK + html.slice(boot);
+}
+
+export function wire(html) {
+  html = hook(html);
+  if (html.includes(MARK)) return html;
+  if (!html.includes('</head>')) throw new Error('no </head> found');
   // viewport-fit=cover lets the game use the full screen on notched phones.
   html = html.replace(/<meta name="viewport" content="([^"]*)">/, (m, c) =>
     c.includes('viewport-fit') ? m : `<meta name="viewport" content="${c},viewport-fit=cover">`);

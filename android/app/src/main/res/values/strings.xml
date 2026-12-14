@@ -4,4 +4,6 @@
     <string name="title_activity_main">Beetle Bitz</string>
     <string name="package_name">com.beetlebitz.app</string>
     <string name="custom_url_scheme">com.beetlebitz.app</string>
+    <string name="widget_name">กล่องเลี้ยงด้วง</string>
+    <string name="widget_desc">ดูตู้เลี้ยง ให้อาหาร พ่นน้ำ ทำความสะอาด ฝึกฝน และปรับตัวคูณเวลา จากหน้าจอหลัก</string>
 </resources>
