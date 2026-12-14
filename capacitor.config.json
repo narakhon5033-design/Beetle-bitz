@@ -1,0 +1,8 @@
+{
+  "appId": "com.beetlebitz.app",
+  "appName": "Beetle Bitz",
+  "webDir": "web",
+  "backgroundColor": "#170f0a",
+  "android": { "allowMixedContent": false },
+  "ios": { "contentInset": "never" }
+}

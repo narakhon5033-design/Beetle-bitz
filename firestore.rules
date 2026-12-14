@@ -1,0 +1,71 @@
+rules_version = '2';
+// Who may write what. Anything about money, gacha, trades or raid damage is written
+// only by Cloud Functions (functions/index.js); the app can only read it.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isMe(uid) { return signedIn() && request.auth.uid == uid; }
+    function small(maxKeys) { return request.resource.data.keys().size() <= maxKeys; }
+
+    // Cloud save: one private document per player.
+    match /saves/{uid} {
+      allow read, delete: if isMe(uid);
+      allow write: if isMe(uid) && request.resource.data.json is string
+        && request.resource.data.json.size() < 900000 && small(4);
+    }
+
+    // Public profile (friends list, PVP opponents, leaderboard).
+    match /players/{uid} {
+      allow read: if signedIn();
+      allow delete: if isMe(uid);
+      allow create, update: if isMe(uid) && small(10)
+        && request.resource.data.nick is string && request.resource.data.nick.size() <= 20
+        && request.resource.data.rating is int
+        && request.resource.data.rating >= 0 && request.resource.data.rating <= 5000
+        // PVP rating may move by at most 40 points per save (one duel is +8..+24 / -12).
+        && (resource == null ? request.resource.data.rating <= 1100
+            : math.abs(request.resource.data.rating - resource.data.rating) <= 40)
+        && request.resource.data.team is list && request.resource.data.team.size() <= 3
+        && request.resource.data.farm is list && request.resource.data.farm.size() <= 6;
+    }
+
+    match /chat/{uid} {
+      allow read: if signedIn();
+      allow delete: if isMe(uid);
+      allow create, update: if isMe(uid) && small(2)
+        && request.resource.data.nick is string && request.resource.data.nick.size() <= 20
+        && request.resource.data.msgs is list && request.resource.data.msgs.size() <= 20;
+    }
+
+    match /gifts/{uid} {
+      allow read: if signedIn();
+      allow write: if isMe(uid) && small(2);
+    }
+
+    // Player shops: max 3 offers. Trades themselves go through marketClaim.
+    match /market/{uid} {
+      allow read: if signedIn();
+      allow delete: if isMe(uid);
+      allow create, update: if isMe(uid) && small(2)
+        && request.resource.data.offers is list && request.resource.data.offers.size() <= 3;
+    }
+
+    // Short-lived locks used by the game's db adapter (bridge.js acquire()).
+    match /locks/{id} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.resource.data.holder == request.auth.uid
+        && request.resource.data.exp is int
+        && request.resource.data.exp <= request.time.toMillis() + 30000
+        && (resource == null || resource.data.holder == request.auth.uid
+            || resource.data.exp < request.time.toMillis());
+      allow delete: if signedIn() && resource.data.holder == request.auth.uid;
+    }
+
+    // Server-written only.
+    match /claims/{id} { allow read: if signedIn(); }
+    match /raids/{rid}/hits/{uid} { allow read: if signedIn(); }
+    match /wallets/{uid} { allow read: if isMe(uid); }
+    match /inbox/{uid}/items/{id} { allow read, delete: if isMe(uid); }
+    // market_daily, iap_events, gacha_log: no client access at all.
+  }
+}
