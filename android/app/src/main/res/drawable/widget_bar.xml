@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LCD style progress bar for the status page. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@android:id/background">
+        <shape><solid android:color="#FF93A476" /><stroke android:width="1dp" android:color="#FF22301C" /></shape>
+    </item>
+    <item android:id="@android:id/progress" android:top="2dp" android:bottom="2dp" android:left="2dp" android:right="2dp">
+        <clip><shape><solid android:color="#FF22301C" /></shape></clip>
+    </item>
+</layer-list>

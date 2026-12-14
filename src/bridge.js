@@ -22,11 +22,13 @@ import {
 } from 'firebase/firestore';
 import { getFunctions, httpsCallable, connectFunctionsEmulator } from 'firebase/functions';
 import { Capacitor } from '@capacitor/core';
+import { startWidget } from './widget.js';
 
 const CFG = window.BEETLE_CONFIG || {};
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SAVE_KEY = 'beetlebitz.v1';
 
+startWidget(); // home-screen widget works offline too
 if (CFG.firebase && CFG.firebase.apiKey) start();
 
 function start() {

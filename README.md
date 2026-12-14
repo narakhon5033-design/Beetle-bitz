@@ -4,6 +4,7 @@
 repo นี้ห่อเกมเป็นแอป Android และ iOS ด้วย Capacitor และมีระบบหลังบ้านบน Firebase
 
 - **วิธีพาเกมขึ้นสโตร์ทีละขั้น:** [docs/STORE-LAUNCH.th.md](docs/STORE-LAUNCH.th.md)
+- **วิดเจ็ตกล่องเลี้ยงบนหน้าจอมือถือ:** [docs/WIDGET.th.md](docs/WIDGET.th.md)
 - เกม: `web/index.html` · สะพานเชื่อม Firebase: `src/bridge.js` · เซิร์ฟเวอร์: `functions/` · กฎฐานข้อมูล: `firestore.rules`
 
 ```bash

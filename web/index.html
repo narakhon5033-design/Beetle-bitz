@@ -918,7 +918,7 @@ function boot(){let had=false;try{const t=localStorage.getItem(KEY);if(t){S=Obje
  setInterval(()=>{if(!busy)render()},500);
  setInterval(save,3000);addEventListener('pagehide',save);document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
  let lastF=0;const anim=t=>{if(t-lastF>140&&tab==='farm'){lastF=t;const cv=$('#scene');if(cv){const c=S.tanks[sel];if(c)c.slot=sel;drawScene(cv,c,t)}}requestAnimationFrame(anim)};requestAnimationFrame(anim)}
-window.BeetleGame={grant(items){for(const it of items)grant(it);save();render(true)},name:it=>itemName(it),save:()=>{save()},state:()=>S};
+window.BeetleGame={grant(items){for(const it of items)grant(it);save();render(true)},name:it=>itemName(it),save:()=>{save()},state:()=>S,peek:()=>({S,busy,ACT:typeof ACT==='undefined'?undefined:ACT,SP:typeof SP==='undefined'?undefined:SP,FOOD:typeof FOOD==='undefined'?undefined:FOOD,clock:typeof clock==='undefined'?undefined:clock,grOf:typeof grOf==='undefined'?undefined:grOf,foodOf:typeof foodOf==='undefined'?undefined:foodOf,binds:typeof binds==='undefined'?undefined:binds,warns:typeof warns==='undefined'?undefined:warns,stageLabel:typeof stageLabel==='undefined'?undefined:stageLabel,thumb:typeof thumb==='undefined'?undefined:thumb,toast:typeof toast==='undefined'?undefined:toast})};/*beetle-hook*/
 boot();
 }
 </script>
