@@ -627,7 +627,7 @@ function thumb(c){if(!c)return'';if(c.stage==='larva')return juvThumb(c.sp,c.dea
 const elTag=k=>`<span class="tag el" style="background:${EL[k].c}">ธาตุ${EL[k].n}</span>`;
 function renderHud(){$('#hClock').textContent=clock(S.gm);$('#hCoin').textContent=Math.floor(S.coins);$('#hTk').textContent=S.tickets;$('#hGem').textContent=S.gems;
  $('#speed').innerHTML=[[0,'หยุด'],[1,'x1'],[4,'x4'],[12,'x12']].map(([v,t])=>`<button data-a="speed" data-v="${v}" class="${S.speed===v?'hot':''}">${t}</button>`).join('');
- const tabsOld=[['world','โลก'],['farm','ฟาร์ม'],['daily','รายวัน'],['gacha','กาชา'],['shop','ร้านค้า'],['arena','สังเวียน'],['dungeon','ดันเจี้ยน'],['raid','บอสเรด'],['market','ตลาด'],['social','เพื่อน'],['dex','สารานุกรม'],['help','วิธีเล่น']].map(([k,t])=>`<button data-a="tab" data-v="${k}" class="${tab===k?'on':''}">${t}${k==='daily'&&dailyDot()?' •':''}</button>`);const nv=$('#tabs'),here=(LOCS.find(L=>L.k===tab)||{}).n||'';nv.hidden=tab==='world';const nh=tab==='world'?'':`<button class="hot" data-a="tab" data-v="world">← กลับไปเดินในโลก</button><span class="chip">${esc(here)}</span>`;if(nv.innerHTML!==nh)nv.innerHTML=nh}
+ const tabsOld=[['world','โลก'],['farm','ฟาร์ม'],['daily','รายวัน'],['gacha','กาชา'],['shop','ร้านค้า'],['arena','สังเวียน'],['dungeon','ดันเจี้ยน'],['raid','บอสเรด'],['market','ตลาด'],['social','เพื่อน'],['dex','สารานุกรม'],['help','วิธีเล่น']].map(([k,t])=>`<button data-a="tab" data-v="${k}" class="${tab===k?'on':''}">${t}${k==='daily'&&dailyDot()?' •':''}</button>`);const nv=$('#tabs'),here=(LOCS.find(L=>L.k===tab)||{}).n||'';nv.hidden=tab==='world';const nh=tab==='world'?'':`<button class="hot" data-a="tab" data-v="world">← กลับไปเดินในโลก</button>${tab!=='farm'?'<button data-a="gohome">บ้านฟาร์มของฉัน</button>':''}<span class="chip">${esc(here)}</span>`;if(nv.innerHTML!==nh)nv.innerHTML=nh}
 let lastKey='',lastList='';
 function render(force){renderHud();const v=$('#view');
  if(tab==='world'){if(force||!$('#wcv')){v.innerHTML=worldHTML();lastKey='';wInit()}else wHud();return}
@@ -1205,7 +1205,7 @@ function wRoute(tx,ty){const sx=Math.floor(WS.x/TS),sy=Math.floor((WS.y-2)/TS),g
  const g=gy*MW+gx;if(prev[g]<0)return null;const pts=[];for(let c=g;c!==prev[c];c=prev[c])pts.unshift([(c%MW)*TS+8,(c/MW|0)*TS+12]);pts.push([tx,ty]);return pts}
 function worldHTML(){const fav=favB(),ad=adults().length;
  return`<div class="wwrap" id="wwrap"><canvas id="wcv"></canvas>
- <div class="whud"><button data-a="avatar">แต่งตัวละคร</button><span class="chip" id="wOn"></span></div>
+ <div class="whud"><button class="hot" data-a="gohome">บ้านฟาร์มของฉัน</button><button data-a="avatar">แต่งตัวละคร</button><span class="chip" id="wOn"></span></div>
  <div class="wpad" id="wpad">${[['u','▲',2,1],['l','◀',1,2],['r','▶',3,2],['d','▼',2,3]].map(([d,t,c,r])=>`<button type="button" data-pad="${d}" style="grid-column:${c};grid-row:${r}" aria-label="เดิน">${t}</button>`).join('')}</div>
  <div class="wenter" id="wenter"></div></div>
  <div class="wfoot"><p class="note">${fav?`★ ${esc(fav.name)} บินตามคุณอยู่`:ad?'ติดดาวด้วงโตเต็มวัยที่บ้านฟาร์ม แล้วด้วงตัวโปรดจะบินตามคุณ':'เลี้ยงหนอนที่บ้านฟาร์มจนเป็นด้วงโตเต็มวัย แล้วติดดาวให้บินตามคุณได้'} · เดินด้วยลูกศร/WASD หรือแตะพื้น แตะอาคารเพื่อเดินไปเข้า กด E หรือ Space เมื่อยืนหน้าประตู</p>
@@ -1299,6 +1299,7 @@ function avOpen(){const nk=$('#avNick'),keep=nk?nk.value:null;openModal(avatarHT
 Object.assign(ACT,{
  world(){ACT.tab('world')},
  wenter(k){wEnter(k)},
+ gohome(){const L=LOCS.find(l=>l.k==='farm'),d=doorOf(L);if(!WS)WS={x:0,y:0,dir:0,mv:false,at:0};WS.x=d.x*TS+8;WS.y=d.y*TS+12;WS.dir=1;wPet=null;wEnter('farm')},
  avatar(){avDraft=cleanLook(S.avatar||randLook());avLine=S.line||'';avOpen()},
  avline(v){if(LINES[v]){avLine=v;avOpen()}},
  avo(v){const[k,d]=String(v).split('|'),n=AVO[k][1].length;avDraft[k]=(avDraft[k]+(+d)+n)%n;avOpen()},
