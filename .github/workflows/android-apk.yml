@@ -1,6 +1,6 @@
 # Builds a test APK (debug build) of the app and puts it on the release "android-test",
 # so it can be downloaded straight to a phone:
-# https://github.com/narakhon5033-design/beetle-bitz/releases/download/android-test/beetle-bitz.apk
+# https://github.com/narakhon5033-design/Beetle-bitz/releases/download/android-test/beetle-bitz.apk
 name: Android test APK
 
 on:
