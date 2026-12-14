@@ -7,6 +7,10 @@ const TZ_OFFSET_H = 7;
 const MARKET_TRADES_PER_DAY = 3;
 const RAID_MAX_HITS = 3;
 const RAID_MAX_PLAYERS = 8;
+// Chat safety: this many different players reporting someone within REPORT_WINDOW_MS mutes them.
+const REPORTS_TO_MUTE = 3;
+const REPORT_WINDOW_MS = 7 * 24 * 3600e3;
+const MUTE_MS = 24 * 3600e3;
 // Highest damage one raid hit can do: 3 beetles x (skill power 26 x 2 x element 1.5 x 1.1 x 14).
 const RAID_MAX_DMG_PER_HIT = 4000;
 
@@ -41,6 +45,7 @@ const windowOpen = (ms = Date.now()) => RAID_HOURS.includes(thaiNow(ms).hour);
 
 module.exports = {
   RAID_HOURS, TZ_OFFSET_H, MARKET_TRADES_PER_DAY, RAID_MAX_HITS, RAID_MAX_PLAYERS, RAID_MAX_DMG_PER_HIT,
+  REPORTS_TO_MUTE, REPORT_WINDOW_MS, MUTE_MS,
   PREMIUM_RATES, PREMIUM_PITY_SR, PREMIUM_PITY_SSR, PREMIUM_COST, PREMIUM_POOL, GEM_PACKS,
   thaiNow, windowOpen
 };

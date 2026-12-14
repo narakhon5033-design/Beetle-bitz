@@ -29,10 +29,15 @@ service cloud.firestore {
         && request.resource.data.farm is list && request.resource.data.farm.size() <= 6;
     }
 
+    function muted(uid) {
+      return exists(/databases/$(database)/documents/moderation/$(uid))
+        && get(/databases/$(database)/documents/moderation/$(uid)).data.until > request.time.toMillis();
+    }
+
     match /chat/{uid} {
       allow read: if signedIn();
       allow delete: if isMe(uid);
-      allow create, update: if isMe(uid) && small(2)
+      allow create, update: if isMe(uid) && !muted(uid) && small(2)
         && request.resource.data.nick is string && request.resource.data.nick.size() <= 20
         && request.resource.data.msgs is list && request.resource.data.msgs.size() <= 20;
     }
@@ -61,11 +66,18 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.holder == request.auth.uid;
     }
 
+    // Players this player has blocked (their chat is hidden on this player's screen).
+    match /blocks/{uid} {
+      allow read, delete: if isMe(uid);
+      allow write: if isMe(uid) && request.resource.data.ids is list && request.resource.data.ids.size() <= 500;
+    }
+
     // Server-written only.
+    match /moderation/{uid} { allow read: if isMe(uid); }
     match /claims/{id} { allow read: if signedIn(); }
     match /raids/{rid}/hits/{uid} { allow read: if signedIn(); }
     match /wallets/{uid} { allow read: if isMe(uid); }
     match /inbox/{uid}/items/{id} { allow read, delete: if isMe(uid); }
-    // market_daily, iap_events, gacha_log: no client access at all.
+    // market_daily, iap_events, gacha_log, reports: no client access at all.
   }
 }
