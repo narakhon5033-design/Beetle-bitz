@@ -47,6 +47,18 @@ service cloud.firestore {
       allow write: if isMe(uid) && small(2);
     }
 
+    // Open-world presence: where each player stands, their look and the beetle following them.
+    match /world/{uid} {
+      allow read: if signedIn();
+      allow delete: if isMe(uid);
+      allow create, update: if isMe(uid) && small(7)
+        && request.resource.data.nick is string && request.resource.data.nick.size() <= 20
+        && request.resource.data.x is number && request.resource.data.y is number
+        && request.resource.data.d is int && request.resource.data.t is int
+        && request.resource.data.look is map && request.resource.data.look.size() <= 8
+        && (request.resource.data.pet == null || (request.resource.data.pet is map && request.resource.data.pet.size() <= 3));
+    }
+
     // Player shops: max 3 offers. Trades themselves go through marketClaim.
     match /market/{uid} {
       allow read: if signedIn();
