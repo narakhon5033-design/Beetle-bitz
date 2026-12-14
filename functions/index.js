@@ -6,6 +6,7 @@
 //  raidHit       raid boss hits: max 3 hits, max 8 players, capped damage per hit
 //  revenuecat    webhook from RevenueCat: credits gems after a real store purchase,
 //                takes them back on refund
+//  reportPlayer  chat report; several reports from different players mute the player
 //  deleteAccount store-required "delete my account and data"
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { setGlobalOptions } = require('firebase-functions/v2');
@@ -126,10 +127,31 @@ exports.revenuecat = onRequest({ secrets: [RC_WEBHOOK_AUTH] }, async (req, res) 
   res.status(200).send('ok');
 });
 
+/* ---------- chat reports ---------- */
+exports.reportPlayer = onCall(async req => {
+  const uid = needUser(req);
+  const d = req.data || {};
+  const target = String(d.target || '');
+  if (!/^[A-Za-z0-9_-]{6,128}$/.test(target) || target === uid) throw new HttpsError('invalid-argument', 'bad player');
+  const reason = ['abuse', 'spam', 'sexual', 'cheat', 'other'].includes(d.reason) ? d.reason : 'other';
+  const now = Date.now();
+  // One report per reporter per target; a new report replaces the old one.
+  await db.doc(`reports/${target}_${uid}`).set({
+    target, reporter: uid, reason, text: String(d.text || '').slice(0, 300), nick: String(d.nick || '').slice(0, 20), t: now
+  });
+  const recent = await db.collection('reports').where('target', '==', target).where('t', '>', now - C.REPORT_WINDOW_MS).get();
+  if (recent.size >= C.REPORTS_TO_MUTE) {
+    await db.doc(`moderation/${target}`).set({ until: now + C.MUTE_MS, reports: recent.size, t: now }, { merge: true });
+    await db.doc(`chat/${target}`).delete();
+    return { ok: true, muted: true };
+  }
+  return { ok: true, muted: false };
+});
+
 /* ---------- account deletion (Google Play + App Store requirement) ---------- */
 exports.deleteAccount = onCall(async req => {
   const uid = needUser(req);
-  const docs = ['saves', 'players', 'chat', 'gifts', 'market', 'wallets'].map(c => db.doc(`${c}/${uid}`));
+  const docs = ['saves', 'players', 'chat', 'gifts', 'market', 'wallets', 'blocks'].map(c => db.doc(`${c}/${uid}`));
   await db.recursiveDelete(db.doc(`inbox/${uid}`));
   const batch = db.batch();
   docs.forEach(r => batch.delete(r));

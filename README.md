@@ -7,7 +7,7 @@ repo นี้ห่อเกมเป็นแอป Android และ iOS ด�
 - เกม: `web/index.html` · สะพานเชื่อม Firebase: `src/bridge.js` · เซิร์ฟเวอร์: `functions/` · กฎฐานข้อมูล: `firestore.rules`
 
 ```bash
-npm install          # Node 24+
+npm install          # Node 22+
 npm run build        # สร้าง web/platform/bridge.js
 npm test             # ทดสอบกฎเกมฝั่งเซิร์ฟเวอร์
 npm run android      # เปิดใน Android Studio

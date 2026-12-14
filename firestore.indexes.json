@@ -1,1 +1,10 @@
-{ "indexes": [], "fieldOverrides": [] }
+{
+  "indexes": [
+    {
+      "collectionGroup": "reports",
+      "queryScope": "COLLECTION",
+      "fields": [{ "fieldPath": "target", "order": "ASCENDING" }, { "fieldPath": "t", "order": "ASCENDING" }]
+    }
+  ],
+  "fieldOverrides": []
+}

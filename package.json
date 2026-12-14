@@ -14,17 +14,18 @@
     "test": "cd functions && node --test"
   },
   "dependencies": {
-    "@capacitor/android": "^9.2.0",
-    "@capacitor/core": "^9.2.0",
-    "@capacitor/ios": "^9.2.0",
+    "@capacitor-firebase/authentication": "^8.7.0",
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/ios": "^8.7.1",
     "@revenuecat/purchases-capacitor": "^15.2.0",
-    "firebase": "^13.5.0"
+    "firebase": "^12.19.0"
   },
   "devDependencies": {
-    "@capacitor/cli": "^9.2.0",
+    "@capacitor/cli": "^8.7.1",
     "esbuild": "^0.28.2"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=22"
   }
 }
