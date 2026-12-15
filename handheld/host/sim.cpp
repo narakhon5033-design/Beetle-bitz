@@ -286,6 +286,14 @@ static void testLinkBattle() {
       shot(A, "07_link_battle");
       shotTaken = true;
     }
+    if (steps == 40 && A.scene == SC_BATTLE) {
+      // a friend battle: four skills to pick from, then a timing press
+      A.restartRound();
+      for (int i = 0; i < 3; i++) press(A, p1, ms, BTN_A, 2);
+      shot(A, "07_link_skills");
+      press(A, p1, ms, BTN_B, 10);
+      shot(A, "07_link_ultra");
+    }
     steps++;
   }
   CHECK(A.scene == SC_BATTLE_END && B.scene == SC_BATTLE_END, "both finish, A=%d B=%d", A.scene, B.scene);

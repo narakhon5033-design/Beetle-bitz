@@ -539,8 +539,8 @@ void App::nextBattleRound() {
   havePick[0] = havePick[1] = false;
   bt.evN = 0;
   evShown = 0;
-  // arena fights start each round by choosing a skill
-  inSkill = !linked;
+  // every round starts by choosing a skill (arena: 3, friend battles: 4)
+  inSkill = true;
   skill = 0;
   if (inSkill) skillSel = 0;
 }
@@ -558,6 +558,21 @@ void App::endChallenge(bool ok) {
     uint32_t el = ms - chalAt;
     myQ = ok ? (uint8_t)(100 - (el > CHARGE_MS ? CHARGE_MS : el) * 50 / CHARGE_MS) : 0;
     tone(ok ? 1900 : 260, ok ? 90 : 160);
+  }
+}
+
+// Friend battles are tactical: every beetle has four skills, rated 1 to 4.
+// The stronger the skill, the smaller the timing zone and the faster it slides.
+static const Symbol SKILL4_SYM[4] = {S_TACKLE, S_GRAB, S_SPECIAL, S_CRIT};
+static const float SKILL4_ZONE[4] = {0.32f, 0.23f, 0.15f, 0.09f};
+static const float SKILL4_SPEED[4] = {0.9f, 1.25f, 1.7f, 2.3f};
+static const char *skill4Name(uint8_t species, int i, bool shortName) {
+  bool rhino = SPECIES[species].horn;
+  switch (i) {
+    case 0: return "RAM";
+    case 1: return rhino ? "LIFT" : "PINCH";
+    case 2: return shortName ? "SPECIAL" : SPECIES[species].skill;
+    default: return shortName ? "ULTRA" : rhino ? "HORN CRUSH" : "JAW BREAK";
   }
 }
 
@@ -590,7 +605,8 @@ void App::submitPick() {
     return;
   }
   pick[mySide] = symFor(chalRes == 1, myQ);
-  if (!linked) {  // the arena: the chosen skill decides the move
+  if (linked) pick[mySide] = chalRes == 1 ? SKILL4_SYM[skill] : S_MISS;
+  else {  // the arena: the chosen skill decides the move
     bool ok = chalRes == 1;
     pick[mySide] = !ok ? S_MISS : skill == 2 ? S_SPECIAL : skill == 1 ? S_GRAB : myQ >= 90 ? S_GRAB : S_TACKLE;
   }
@@ -618,13 +634,18 @@ void App::updateBattle(uint8_t pressed) {
   if (scene != SC_BATTLE) return;
   if (inChal && inSkill) {
     const Fighter &me = bt.t[mySide][bt.act[mySide]];
-    if (pressed & BTN_A) skillSel = (skillSel + 1) % 3;
+    if (pressed & BTN_A) skillSel = (skillSel + 1) % (linked ? 4 : 3);
     if (pressed & BTN_B) {
       inSkill = false;
       skill = skillSel;
       chalAt = ms;  // the clock starts now
       shakeBase = p.shakeCount();
-      if (skill > 0) {
+      if (linked) {  // every friend-battle skill is a timing press
+        chal = CH_SLIDE;
+        zoneW = SKILL4_ZONE[skill] + (me.spd >= 22 ? 0.02f : 0);
+        slideSpd = SKILL4_SPEED[skill];
+        zoneC = zoneW / 2 + (p.random32() % 1000) / 1000.0f * (1 - zoneW);
+      } else if (skill > 0) {
         chal = CH_SLIDE;
         bool fast = me.spd >= 22;  // quick beetles get a little more room
         zoneW = (skill == 1 ? 0.26f : 0.13f) + (fast ? 0.03f : 0);
@@ -1678,27 +1699,29 @@ void App::drawBattle(Gfx &g) {
   if (inChal && inSkill) {
     // three skill cards: RAM (plays a random challenge), GRAB and the special
     // (timing press: the stronger, the harder)
-    g.roundRect(20, 156, 200, 66, 12, C_PANEL);
-    static const Icon SI[3] = {IC_SPEED, IC_POWER, IC_STAR};
-    const char *nm[3] = {"RAM", "GRAB", "SPECIAL"};
-    for (int i = 0; i < 3; i++) {
-      int x = CENTER - 62 + i * 62;
+    g.roundRect(14, 156, 212, 66, 12, C_PANEL);
+    static const Icon SI[4] = {IC_SPEED, IC_POWER, IC_STAR, IC_ARENA};
+    int n = linked ? 4 : 3, pitch = linked ? 50 : 62, cw = linked ? 46 : 54;
+    for (int i = 0; i < n; i++) {
+      int x = CENTER - (n - 1) * pitch / 2 + i * pitch;
       bool s = i == skillSel;
-      if (s) g.roundRect(x - 29, 159, 58, 52, 8, C_GOLD);
-      g.roundRect(x - 27, 161, 54, 48, 7, s ? C_LEAF : C_BG);
+      if (s) g.roundRect(x - cw / 2 - 2, 159, cw + 4, 52, 8, C_GOLD);
+      g.roundRect(x - cw / 2, 161, cw, 48, 7, s ? C_LEAF : C_BG);
       drawIcon(g, SI[i], x, 176, 1);
-      for (int k = 0; k <= i; k++) g.fillCircle(x - i * 4 + k * 8, 190, 2, s ? C_RED : C_DIM);  // power dots
-      g.text(x, 197, nm[i], s ? C_INK : C_DIM, 1, MIDDLE);
+      for (int k = 0; k <= i; k++) g.fillCircle(x - i * 3 + k * 6, 190, 2, s ? C_RED : C_DIM);  // power dots
+      const char *lb = linked ? skill4Name(me.species, i, true) : i == 0 ? "RAM" : i == 1 ? "GRAB" : "SPECIAL";
+      g.text(x, 197, lb, s ? C_INK : C_DIM, 1, MIDDLE);
     }
     // the full move name of the picked card
-    g.text(CENTER, 213, skillSel == 2 ? SPECIES[me.species].skill : skillSel == 1 ? "STRONG: TIMING" : "A:SWAP B:GO",
-           skillSel ? C_GOLD : C_DIM, 1, MIDDLE);
+    const char *full = linked ? skill4Name(me.species, skillSel, false)
+                              : skillSel == 2 ? SPECIES[me.species].skill : skillSel == 1 ? "STRONG: TIMING" : "A:SWAP B:GO";
+    g.text(CENTER, 213, full, skillSel || linked ? C_GOLD : C_DIM, 1, MIDDLE);
     return;
   }
   if (inChal && chal == CH_SLIDE) {
     // timing bar like training: stop the marker inside the gold zone
     g.roundRect(26, 158, 188, 64, 12, C_PANEL);
-    const char *nm = skill == 2 ? SPECIES[me.species].skill : "GRAB";
+    const char *nm = linked ? skill4Name(me.species, skill, false) : skill == 2 ? SPECIES[me.species].skill : "GRAB";
     g.text(CENTER, 166, nm, C_GOLD, 1, MIDDLE);
     int bx = 40, bw = 160, by = 182;
     g.fillRect(bx, by, bw, 14, C_BG);

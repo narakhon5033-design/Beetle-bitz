@@ -143,6 +143,7 @@ class App {
     chal = (Challenge)(c % CH_COUNT);
   }
   bool inChallenge() const { return scene == SC_BATTLE && inChal; }
+  void restartRound() { nextBattleRound(); }
 
  private:
   void go(Scene s);
