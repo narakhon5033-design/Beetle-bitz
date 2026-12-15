@@ -30,7 +30,10 @@ constexpr uint32_t CHARGE_MS = 3000;
 constexpr int SHAKE_PER_PULSE = 5;    // 20 shake pulses fill the meter
 constexpr uint8_t RPS_BASE = 100;     // PICK packets carry 100 + hand in RPS rounds
 constexpr uint32_t RESULT_MS = 550;   // HIT / MISS flash before the attack
-constexpr uint32_t EVENT_MS = 900;
+constexpr uint32_t EVENT_MS = 1500;  // one attack cut-scene
+// cut-scene beats (fractions of EVENT_MS)
+constexpr float CUT_HIT = 0.45f;     // the flying ram connects
+constexpr float CUT_SENSE = 0.28f;   // the defender senses it coming (dodge)
 // mini game
 constexpr uint32_t GAME_MS = 30000;
 constexpr uint32_t PRIZE_WAIT = 3600;   // seconds between prize games
@@ -654,8 +657,10 @@ void App::updateBattle(uint8_t pressed) {
     if (wnr) tone(wnr - 1 == mySide ? 1900 : 260, 120);
   }
   if (havePick[0] && havePick[1] && bt.evN == 0 && evShown == 0) {
+    actBefore[0] = bt.act[0];
+    actBefore[1] = bt.act[1];
     battleRound(bt, pick[0], pick[1], power[0], power[1]);
-    evAt = ms;
+    evAt = ms - EVENT_MS + 250;  // first cut-scene starts almost at once
     if (bt.evN == 0) evShown = 1;  // nothing happened (both guarded)
   }
   if (!(havePick[0] && havePick[1])) {
@@ -671,12 +676,25 @@ void App::updateBattle(uint8_t pressed) {
     }
     return;
   }
+  // cut-scene sounds: the ram's thud, or the "kiin" of a dodge
+  if (evShown > 0 && evShown <= bt.evN) {
+    const HitEvent &e = bt.ev[evShown - 1];
+    float t = (float)(ms - evAt) / EVENT_MS;
+    if (e.dmg > 0 && t >= CUT_HIT && !(evSfx & 1)) {
+      evSfx |= 1;
+      tone(e.side == mySide ? 900 : 500, 60);
+    }
+    if (e.dmg <= 0 && t >= CUT_SENSE && !(evSfx & 2)) {
+      evSfx |= 2;
+      tone(2600, 70);
+    }
+  }
   // step through hit events
   if (ms - evAt > EVENT_MS) {
     evAt = ms;
     if (evShown < bt.evN) {
-      const HitEvent &e = bt.ev[evShown];
-      if (e.dmg > 0) tone(e.side == mySide ? 900 : 500, 40);
+      evSfx = 0;
+      tone(700, 25);  // take-off
       evShown++;
     } else {
       if (bt.winner >= 0) finishBattle();
@@ -1373,10 +1391,38 @@ struct Pose {
   float dx = 0;    // towards the rival (attacker) or pushed back (defender)
   float tilt = 0;  // radians, nose up
   float lift = 0;  // pixels off the log
+  float depth = 0; // sidestep: -1 away from us, +1 towards us
+  bool wings = false;
 };
 
 static float ease(float t) { return t <= 0 ? 0 : (t >= 1 ? 1 : t * t * (3 - 2 * t)); }
 static float seg(float t, float a, float b) { return ease((t - a) / (b - a)); }
+
+// Flying ram: the attacker hops back, opens its wings and flies at the rival.
+// Up to CUT_HIT. Returns true while it is in the air.
+static void flyIn(float t, Pose &a) {
+  float hop = seg(t, 0, 0.14f), fly = seg(t, 0.14f, CUT_HIT);
+  a.dx = -30 * hop * (1 - fly);
+  a.lift = 20 * hop * (1 - fly) + 10 * sinf(3.14159f * fly);
+  a.tilt = 0.25f * hop * (1 - fly) - 0.12f * fly * (1 - fly) * 4;
+  a.wings = t > 0.06f && t < CUT_HIT;
+}
+
+// A miss: the defender feels it coming (a "newtype" flash), sidesteps towards
+// or away from us, and the attacker flies on past and comes back.
+static void dodgePose(float t, int side, Pose &a, Pose &d) {
+  if (t < CUT_HIT - 0.08f) flyIn(t, a);
+  else {
+    float past = seg(t, CUT_HIT - 0.08f, 0.62f), back = seg(t, 0.62f, 0.92f);
+    a.dx = 72 * past * (1 - back);
+    a.lift = (10 + 12 * sinf(3.14159f * past)) * (1 - back);
+    a.wings = t < 0.8f;
+    a.tilt = -0.05f * (1 - back);
+  }
+  float step = seg(t, CUT_SENSE + 0.05f, CUT_SENSE + 0.16f) * (1 - seg(t, 0.72f, 0.95f));
+  d.depth = side ? step : -step;
+  d.lift = 6 * sinf(3.14159f * seg(t, CUT_SENSE + 0.05f, CUT_SENSE + 0.2f));
+}
 
 // Poses of attacker and defender at time t (0..1) of one hit.
 static void fightPose(FightStyle st, bool landed, float t, Pose &a, Pose &d, bool &impact) {
@@ -1451,6 +1497,23 @@ static void starBurst(Gfx &g, int x, int y, int r, uint16_t c) {
   g.fillCircle(x, y, r / 3, C_TEXT);
 }
 
+int App::shownHp(int side, int idx) const {
+  const Fighter &f = bt.t[side][idx];
+  float v = f.hp < 0 ? 0 : f.hp;
+  if (scene == SC_BATTLE && !inChal && bt.evN && evShown <= bt.evN && idx == actBefore[side]) {
+    // add back the damage of hits on this fighter that have not landed yet
+    for (int k = (evShown ? evShown - 1 : 0); k < bt.evN; k++) {
+      const HitEvent &e = bt.ev[k];
+      if (e.side == side || e.dmg <= 0) continue;
+      float done = 0;
+      if (evShown && k == evShown - 1) done = seg((float)(ms - evAt) / EVENT_MS, CUT_HIT, 0.9f);
+      v += e.dmg * (1 - done);
+    }
+  }
+  if (v > f.maxHp) v = (float)f.maxHp;
+  return (int)(v + 0.5f);
+}
+
 void App::drawBattle(Gfx &g) {
   const int LOG = 150;       // top of the log = where the feet stand
   // Both beetles share one zoom, so they keep their real relative size; the
@@ -1470,8 +1533,9 @@ void App::drawBattle(Gfx &g) {
   drawLog(g, LOG);
 
   int opp = 1 - mySide;
-  const Fighter &me = bt.t[mySide][bt.act[mySide]];
-  const Fighter &en = bt.t[opp][bt.act[opp]];
+  bool playing = evShown > 0 && evShown <= bt.evN;  // show who was fighting this round
+  const Fighter &me = bt.t[mySide][playing ? actBefore[mySide] : bt.act[mySide]];
+  const Fighter &en = bt.t[opp][playing ? actBefore[opp] : bt.act[opp]];
   Pose pm, pe;
   bool impact = false;
   const HitEvent *ev = nullptr;
@@ -1480,10 +1544,18 @@ void App::drawBattle(Gfx &g) {
     ev = &bt.ev[evShown - 1];
     t = (float)(ms - evAt) / EVENT_MS;
     if (t > 1) t = 1;
-    const Fighter &att = bt.t[ev->side][bt.act[ev->side]];
+    const Fighter &att = bt.t[ev->side][actBefore[ev->side]];
     bool landed = ev->dmg > 0;
-    if (ev->side == mySide) fightPose(STYLE[att.species], landed, t, pm, pe, impact);
-    else fightPose(STYLE[att.species], landed, t, pe, pm, impact);
+    Pose &pa = ev->side == mySide ? pm : pe, &pd = ev->side == mySide ? pe : pm;
+    if (landed) {
+      // fly in and ram, then the species' own move follows through
+      if (t < CUT_HIT) flyIn(t, pa);
+      else fightPose(STYLE[att.species], true, (t - CUT_HIT) / (1 - CUT_HIT), pa, pd, impact);
+      if (t >= CUT_HIT && t < CUT_HIT + 0.08f) impact = true;
+    } else {
+      uint32_t h = (fightSeed ^ (bt.round * 2654435761u) ^ (evShown * 40503u)) * 2246822519u;
+      dodgePose(t, (h >> 13) & 1, pa, pd);
+    }
   }
   int f = (ms / 400) & 1;
   if (inChal && (chal == CH_SHAKE || chal == CH_MASH) && fill > 0) {  // glow grows with the meter
@@ -1497,29 +1569,65 @@ void App::drawBattle(Gfx &g) {
   // attacker moves towards the rival, defender is pushed away from it
   int meX = CENTER + 4 + (int)(meAtt ? pm.dx : -pm.dx) + (ev && !meAtt ? shake : 0);
   int enX = CENTER - 4 + (int)(meAtt ? pe.dx : -pe.dx) + (meAtt ? shake : 0);
-  if (en.hp > 0 || (ev && evShown <= bt.evN && t < 1))
-    drawSidePose(g, en.species, en.sizeMm, enX, LOG,
-                 ZOOM, f, true, pe.tilt, (int)pe.lift);
-  if (me.hp > 0 || (ev && evShown <= bt.evN && t < 1))
-    drawSidePose(g, me.species, me.sizeMm, meX, LOG,
-                 ZOOM, f, false, pm.tilt, (int)pm.lift);
+  // the newtype flash: lightning lines from the defender who senses the attack
+  bool dodge = ev && ev->dmg <= 0;
+  if (dodge && t > CUT_SENSE && t < CUT_SENSE + 0.14f) {
+    int dx0 = meAtt ? enX + 26 : meX - 26;
+    int hy = LOG - 34;
+    uint16_t c1 = ((ms / 50) & 1) ? C_WHITE : rgb565(0x9c, 0xe8, 0xff);
+    for (int k = -1; k <= 1; k += 2) {
+      g.line(dx0, hy, dx0 + 16 * k, hy - 18, 3, c1);
+      g.line(dx0 + 16 * k, hy - 18, dx0 + 6 * k, hy - 26, 3, c1);
+      g.line(dx0 + 6 * k, hy - 26, dx0 + 30 * k, hy - 50, 3, c1);
+    }
+    g.ring(dx0, hy, 10 + (int)((t - CUT_SENSE) * 120), 2, rgb565(0xe8, 0xfa, 0xff));
+  }
+  // draw back to front: whoever sidestepped away goes first, the near one last
+  auto wingsAt = [&](const Fighter &ft, const Pose &po, int tipX, bool faceLeft, float z) {
+    if (!po.wings) return;
+    int mm = ft.sizeMm ? ft.sizeMm : (SPECIES[ft.species].mmMin + SPECIES[ft.species].mmMax) / 2;
+    float len = mm * 62.0f / 172.0f * z;
+    int dir = faceLeft ? -1 : 1;
+    int wx = tipX - dir * (int)(len * 0.62f), wy = LOG - (int)po.lift - (int)(len * 0.42f);
+    int flap = ((ms / 45) & 1) ? 1 : 0;
+    uint16_t wc = mix565(C_LEAF, C_WHITE, 0.55f), wc2 = mix565(C_LEAF, rgb565(0xc8, 0xb0, 0x80), 0.6f);
+    g.fillEllipse(wx - dir * (int)(len * 0.18f), wy - (flap ? 10 : 2), (int)(len * 0.34f), flap ? 6 : 10, wc);
+    g.fillEllipse(wx + dir * (int)(len * 0.05f), wy - (flap ? 4 : 8), (int)(len * 0.28f), flap ? 8 : 5, wc2);
+  };
+  struct Draw { const Fighter *ft; Pose *po; int x; bool left; float depth; };
+  Draw dr[2] = {{&en, &pe, enX, true, pe.depth - (meAtt ? 0.01f : 0)},
+                {&me, &pm, meX, false, pm.depth - (meAtt ? 0 : 0.01f)}};
+  if (dr[0].depth > dr[1].depth) { Draw tmp = dr[0]; dr[0] = dr[1]; dr[1] = tmp; }
+  for (auto &d : dr) {
+    if (!(d.ft->hp > 0 || (ev && evShown <= bt.evN && t < 1))) continue;
+    float z = ZOOM * (1 + d.depth * 0.14f);
+    int foot = LOG + (int)(d.depth * 14);
+    wingsAt(*d.ft, *d.po, d.x, d.left, z);
+    drawSidePose(g, d.ft->species, d.ft->sizeMm, d.x, foot, z, f, d.left, d.po->tilt, (int)d.po->lift);
+  }
+  if (dodge && t > CUT_SENSE + 0.1f && t < 0.9f) {
+    int x = meAtt ? enX + 20 : meX - 20;
+    g.text(x, LOG - 74, "DODGE!", rgb565(0x2a, 0x70, 0xb8), 1, MIDDLE);
+  }
   if (impact) starBurst(g, (meX + enX) / 2, LOG - 22, 9, C_GOLD);
-  if (ev && ev->dmg > 0 && t > 0.3f) {
+  if (ev && ev->dmg > 0 && t > CUT_HIT) {
     char buf[12];
     snprintf(buf, sizeof(buf), "-%d%s", ev->dmg, ev->effective ? "!" : "");
     int x = ev->side == mySide ? CENTER + 50 : CENTER - 50;
-    g.text(x, LOG - 70 - (int)(t * 14), buf, ev->side == mySide ? C_GOLD : C_RED, 2, MIDDLE);
+    g.text(x, LOG - 70 - (int)((t - CUT_HIT) * 24), buf, ev->side == mySide ? C_GOLD : C_RED, 2, MIDDLE);
   }
 
   // top panel: names, HP, team dots
   g.roundRect(40, 16, 160, 40, 10, C_PANEL);
   g.text(48, 21, NAMES[me.nameIdx], C_GOLD, 1, LEFT);
   g.text(192 - Gfx::textWidth(NAMES[en.nameIdx], 1), 21, NAMES[en.nameIdx], C_RED, 1, LEFT);
-  auto hp = [&](const Fighter &ft, int x) {
-    g.bar(x, 32, 70, 6, (float)(ft.hp < 0 ? 0 : ft.hp) / ft.maxHp, ft.hp * 3 < ft.maxHp ? C_RED : C_GREEN, C_BG);
+  auto hp = [&](int side, const Fighter &ft, int x) {
+    int idx = (int)(&ft - &bt.t[side][0]);
+    int v = shownHp(side, idx);
+    g.bar(x, 32, 70, 6, (float)v / ft.maxHp, v * 3 < ft.maxHp ? C_RED : C_GREEN, C_BG);
   };
-  hp(me, 48);
-  hp(en, 122);
+  hp(mySide, me, 48);
+  hp(opp, en, 122);
   for (int i = 0; i < TEAM; i++) {
     const Fighter &a = bt.t[mySide][i], &b = bt.t[opp][i];
     g.fillCircle(52 + i * 8, 46, 2, a.hp > 0 ? EL_COLOR[SPECIES[a.species].el] : C_BG);
@@ -1562,9 +1670,9 @@ void App::drawBattle(Gfx &g) {
         g.text(x, 210, K[i], picked ? C_INK : C_DIM, 1, MIDDLE);
       }
     }
-    if (chalRes && chal != CH_RPS) {  // HIT or MISS
-      g.roundRect(CENTER - 44, 118, 88, 28, 8, chalRes == 1 ? C_GREEN : C_RED);
-      g.text(CENTER, 124, chalRes == 1 ? "HIT!" : "MISS!", C_WHITE, 2, MIDDLE);
+    if (chalRes && chal != CH_RPS) {  // HIT or MISS, up under the HP panel, clear of the beetles
+      g.roundRect(CENTER - 40, 60, 80, 24, 8, chalRes == 1 ? C_GREEN : C_RED);
+      g.text(CENTER, 64, chalRes == 1 ? "HIT!" : "MISS!", C_WHITE, 2, MIDDLE);
     }
     return;
   }

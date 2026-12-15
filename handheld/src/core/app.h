@@ -82,8 +82,11 @@ class App {
   uint32_t fightSeed = 0;
   void endChallenge(bool ok);
   void submitPick();
+  int shownHp(int side, int idx) const;  // HP bar drains as the hits land
   uint8_t evShown = 0;
   uint32_t evAt = 0;
+  uint8_t evSfx = 0;          // cut-scene sounds already played for this event
+  uint8_t actBefore[2] = {0, 0};  // fighters on the log while this round plays
   uint32_t battleSeed = 0;
   int8_t resultText = 0;  // 0 none, 1 win, 2 lose, 3 link lost
   char deaths[3][14];
