@@ -27,6 +27,21 @@ void drawSidePose(Gfx &g, uint8_t species, uint8_t sizeMm, int tipX, int footY, 
 float topScale(uint8_t species, uint8_t sizeMm);
 float sideScale(uint8_t species, uint8_t sizeMm);
 void larvaSprite(Px &px, SpriteState st, bool mold, int wiggle);
+
+// ---- realistic grubs (side view, curled in a C) ----
+// Instars: L1 0-15 % growth, L2 15-35 %, L3 35-100 % (L3 is the long one).
+int larvaInstar(float growth);
+// Size now, from the species' L3 record: length (mm), weight (g), body
+// radius and head width (mm). Inside an instar the grub gets fatter, but the
+// head stays the same until the next moult.
+void larvaSize(uint8_t species, float growth, float &lenMm, float &weightG, float &radiusMm, float &headMm);
+constexpr int LARVA_W = 80, LARVA_H = 72;
+// Draws the grub into px (LARVA_W x LARVA_H), centred, at real scale
+// (LARVA_PX_PER_MM buffer pixels per mm).
+constexpr float LARVA_PX_PER_MM = 0.47f;
+void larvaModel(Px &px, uint8_t species, float growth, SpriteState st, bool mold, int wiggle);
+// Half the width of the curled grub on screen at `scale` (for its chamber).
+int larvaRadius(uint8_t species, float growth, int scale);
 // Draws the right sprite for a beetle's stage, centred at (cx, cy).
 void drawBeetle(Gfx &g, const Beetle &b, int cx, int cy, int scale, int frame);
 void drawSpecies(Gfx &g, uint8_t species, uint8_t sizeMm, int cx, int cy, int scale, int frame, bool dead, bool flipY);

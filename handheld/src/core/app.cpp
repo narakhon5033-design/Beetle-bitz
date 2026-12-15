@@ -1043,6 +1043,7 @@ void App::drawHome(Gfx &g) {
     Beetle tmp;
     memset(&tmp, 0, sizeof(tmp));
     tmp.stage = LARVA;
+    tmp.growth = 60;
     drawBeetle(g, tmp, CENTER - 24, 150, 1, frameN);
     g.fillCircle(CENTER + 26, 136, 13, frameN ? C_GOLD : shade(C_GOLD, 0.8f));
     g.text(CENTER + 26, 131, "B", C_INK, 2, MIDDLE);
@@ -1066,7 +1067,10 @@ void App::drawHome(Gfx &g) {
         g.fillEllipse(from + (int)((SPOT[j][0] - from) * v), fy + (int)((SPOT[j][1] - fy) * v), 22, 16, tunnel);
       }
       bool moving = u > 0 && u < 1;
-      g.fillEllipse(x, y, moving ? 34 : 46, moving ? 24 : 30, cell);
+      int lr = larvaRadius(b.species, b.growth, 2);  // the chamber fits the grub
+      int crx = lr + 8 < 16 ? 16 : lr + 8, cry = crx * 2 / 3 + 2;
+      if (moving) crx = crx * 3 / 4, cry = cry * 3 / 4;
+      g.fillEllipse(x, y, crx, cry, cell);
       int wig = box ? 0 : moving ? (int)((t0 / 150) & 1) : frameN;
       drawBeetle(g, b, x, y, 2, wig);
     } else {
@@ -1148,7 +1152,9 @@ void App::drawHome(Gfx &g) {
   snprintf(buf, sizeof(buf), "%d/%d", w.active + 1, SLOTS);
   g.text(20, 90, buf, C_INK, 1);
   if (b.stage != EMPTY) {
-    snprintf(buf, sizeof(buf), "%s %s", NAMES[b.nameIdx], STAGE_NAME[b.stage]);
+    if (b.stage == LARVA)
+      snprintf(buf, sizeof(buf), "%s LARVA L%d", NAMES[b.nameIdx], larvaInstar(b.growth));
+    else snprintf(buf, sizeof(buf), "%s %s", NAMES[b.nameIdx], STAGE_NAME[b.stage]);
     g.text(CENTER, 50, buf, C_INK, 1, MIDDLE);
   }
   // alerts
@@ -1212,7 +1218,12 @@ void App::drawStatus(Gfx &g) {
     row(148, "GROW", b.growth / 100, C_GOLD, buf);
     snprintf(buf, sizeof(buf), "%d%%", (int)(careQuality(b) * 100));
     row(164, "CARE", careQuality(b), C_GREEN, buf);
-    snprintf(buf, sizeof(buf), "FOOD: %s", FOODS[b.food].name);
+    if (b.stage == LARVA) {
+      float len, wt, rad, head;
+      larvaSize(b.species, b.growth, len, wt, rad, head);
+      snprintf(buf, sizeof(buf), "L%d %dMM %dG  %s", larvaInstar(b.growth), (int)(len + 0.5f), (int)(wt + 0.5f),
+               FOODS[b.food].name);
+    } else snprintf(buf, sizeof(buf), "FOOD: %s", FOODS[b.food].name);
     g.text(CENTER, 184, buf, C_DIM, 1, MIDDLE);
     snprintf(buf, sizeof(buf), "+HP%d +A%d +D%d +S%d", (int)b.gHp, (int)b.gAtk, (int)b.gDef, (int)b.gSpd);
     g.text(CENTER, 198, buf, C_GREEN, 1, MIDDLE);
@@ -1480,6 +1491,8 @@ void App::drawBook(Gfx &g) {
     Beetle tmp;
     memset(&tmp, 0, sizeof(tmp));
     tmp.stage = DEAD;
+    tmp.species = e.species;
+    tmp.growth = 60;
     drawBeetle(g, tmp, CENTER, 70, 1, 0);
   }
   g.text(CENTER, 104, NAMES[e.nameIdx], C_GOLD, 2, MIDDLE);

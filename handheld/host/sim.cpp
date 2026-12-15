@@ -552,6 +552,53 @@ static void screenshotsNew() {
   CHECK(w4.ext[1].skin == 0, "four skins wrap round to natural");
 }
 
+// Every species' grub at L1, L2 and L3 (start and end) on one real-size scale.
+static void larvaScale() {
+  const int W = 900, H = 110 + SPECIES_COUNT * 104;
+  std::vector<uint16_t> img(W * H, C_LEAF);
+  struct Big : Gfx {
+    std::vector<uint16_t> &im;
+    int w, h;
+    Big(std::vector<uint16_t> &i, int w_, int h_) : im(i), w(w_), h(h_) {}
+    void fillRect(int x, int y, int ww, int hh, uint16_t c) override {
+      for (int yy = y; yy < y + hh; yy++)
+        for (int xx = x; xx < x + ww; xx++)
+          if (xx >= 0 && yy >= 0 && xx < w && yy < h) im[yy * w + xx] = c;
+    }
+  } g(img, W, H);
+  static uint16_t buf[LARVA_W * LARVA_H];
+  static const float G[5] = {8, 25, 36, 70, 100};
+  static const char *const LB[5] = {"L1", "L2", "L3 START", "L3", "L3 FULL"};
+  g.text(W / 2, 12, "GRUBS AT REAL SCALE (BIG MALES)", C_INK, 2, MIDDLE);
+  for (int j = 0; j < 5; j++) g.text(250 + j * 140, 48, LB[j], C_INK, 2, MIDDLE);
+  for (int i = 0; i < SPECIES_COUNT; i++) {
+    int y = 130 + i * 104;
+    g.fillRect(0, y + 50, W, 1, C_LEAF2);
+    g.text(12, y - 14, SPECIES[i].name, C_INK, 2);
+    char t[32];
+    snprintf(t, sizeof(t), "L3 %dMM %dG", GRUB[i].lenMm, GRUB[i].weightG);
+    g.text(12, y + 8, t, C_INK, 1);
+    for (int j = 0; j < 5; j++) {
+      Px p(LARVA_W, LARVA_H, buf);
+      larvaModel(p, i, G[j], SPR_OK, false, 0);
+      p.blit(g, 250 + j * 140 - LARVA_W, y - LARVA_H, 2);
+      float len, wt, rad, head;
+      larvaSize(i, G[j], len, wt, rad, head);
+      if (wt < 1) snprintf(t, sizeof(t), "%.1fG", wt);
+      else snprintf(t, sizeof(t), "%.0fG", wt);
+      g.text(250 + j * 140, y + 44, t, C_INK, 1, MIDDLE);
+    }
+  }
+  FILE *f = fopen((outDir + "27_larva_scale.ppm").c_str(), "wb");
+  fprintf(f, "P6 %d %d 255\n", W, H);
+  for (uint16_t c : img) {
+    uint8_t rgb[3] = {(uint8_t)(((c >> 11) & 31) * 255 / 31), (uint8_t)(((c >> 5) & 63) * 255 / 63),
+                      (uint8_t)((c & 31) * 255 / 31)};
+    fwrite(rgb, 1, 3, f);
+  }
+  fclose(f);
+}
+
 // Records the hit animations of arena fights as numbered frames (for a GIF).
 static void recordFights(const char *dir) {
   static const uint8_t teams[2][3] = {{0, 1, 3}, {5, 2, 8}};
@@ -604,6 +651,7 @@ int main(int argc, char **argv) {
   screenshots();
   testZipItems();
   screenshotsNew();
+  larvaScale();
   printf(fails ? "%d CHECK(S) FAILED\n" : "ALL CHECKS PASSED\n", fails);
   return fails ? 1 : 0;
 }

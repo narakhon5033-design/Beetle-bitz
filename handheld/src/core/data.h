@@ -58,6 +58,19 @@ struct Species {
 constexpr int SPECIES_COUNT = 9;
 extern const Species SPECIES[SPECIES_COUNT];
 
+// Larva (grub) of each species, for a big male at the end of the 3rd instar
+// (L3). See docs/LARVA.th.md for where the numbers come from.
+struct LarvaInfo {
+  uint8_t lenMm;     // body length stretched out
+  uint8_t headMm;    // head capsule width (it does not grow inside an instar)
+  uint8_t weightG;   // weight in grams
+  uint16_t head;     // head capsule colour
+  uint16_t body;     // skin colour
+  uint16_t gut;      // dark food showing through the skin at the rear
+  bool hairy;        // rhinoceros grubs: short brown bristles
+};
+extern const LarvaInfo GRUB[SPECIES_COUNT];
+
 enum Symbol : uint8_t { S_TACKLE, S_GRAB, S_SPECIAL, S_GUARD, S_CRIT, S_MISS, S_COUNT };
 extern const char *const SYMBOL_NAME[S_COUNT];
 extern const uint8_t SYMBOL_POWER[S_COUNT];

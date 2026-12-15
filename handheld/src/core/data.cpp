@@ -41,6 +41,22 @@ const Species SPECIES[SPECIES_COUNT] = {
      HEX(0x1c1512), HEX(0x3a2a18), HEX(0x2a1a10), SH_ANTLER, FX_MULTI, "ANTLER HOOK"},
 };
 
+// Big male L3 grubs. Weights and head widths from breeder records
+// (beetlebreeding.ch: Hercules L3 14-15 mm heads and up to 37 g in mid L3,
+// Japanese rhino 11 mm, Chalcosoma 14 mm, Odontolabis 10-12 mm; giraffe stag
+// males 40-60 g at full L3). Lengths are the grub stretched out.
+const LarvaInfo GRUB[SPECIES_COUNT] = {
+    {100, 11, 35, HEX(0xb86a2a), HEX(0xf0e6c8), HEX(0x6e665c), true},   // Japanese rhino
+    {85, 10, 25, HEX(0xa05c28), HEX(0xefe4c4), HEX(0x6a6258), true},    // Thai kwang
+    {135, 16, 140, HEX(0x6e3c1c), HEX(0xeee2c2), HEX(0x5e564e), true},  // Caucasus
+    {140, 16, 150, HEX(0xa8582a), HEX(0xf2e8cc), HEX(0x5a524a), true},  // Hercules
+    {125, 15, 100, HEX(0x9a4e24), HEX(0xf0e4c6), HEX(0x5c544c), true},  // Neptune
+    {105, 12, 55, HEX(0xd8983c), HEX(0xf6f0dc), HEX(0x9a8c74), false},  // Giraffe stag
+    {90, 11, 35, HEX(0xd08a34), HEX(0xf4eed8), HEX(0x94866e), false},   // Black bull (Dorcus titanus)
+    {75, 9, 20, HEX(0xdca040), HEX(0xf6f0dc), HEX(0x9c8e76), false},    // Saw stag
+    {90, 11, 30, HEX(0xcc8430), HEX(0xf4ecd4), HEX(0x968870), false},   // Sambar (Odontolabis)
+};
+
 const char *const SYMBOL_NAME[S_COUNT] = {"TACKLE", "GRAB", "SPECIAL", "GUARD", "CRIT!", "MISS"};
 const uint8_t SYMBOL_POWER[S_COUNT] = {12, 17, 22, 0, 26, 0};
 const uint16_t SYMBOL_COLOR[S_COUNT] = {HEX(0xd69a45), HEX(0xffb627), HEX(0xef5a3f),

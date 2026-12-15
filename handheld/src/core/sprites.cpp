@@ -174,6 +174,140 @@ void larvaSprite(Px &p, SpriteState st, bool mold, int wiggle) {
   p.outline(rgb565(0x4a, 0x30, 0x20));
 }
 
+// ---------------------------------------------------------------- grubs
+int larvaInstar(float g) { return g < 15 ? 1 : g < 35 ? 2 : 3; }
+
+void larvaSize(uint8_t species, float g, float &len, float &wt, float &rad, float &head) {
+  const LarvaInfo &L = GRUB[species];
+  // Each instar: length and weight from start to end (fractions of the L3
+  // record). Weight climbs faster than length, so a grub fattens through an
+  // instar and looks slimmer again right after moulting.
+  static const float SEG[3][2] = {{0, 15}, {15, 35}, {35, 100}};
+  static const float LEN[3][2] = {{0.18f, 0.28f}, {0.33f, 0.52f}, {0.58f, 1.0f}};
+  static const float WT[3][2] = {{0.004f, 0.02f}, {0.03f, 0.14f}, {0.18f, 1.0f}};
+  static const float HEAD[3] = {0.32f, 0.56f, 1.0f};
+  int i = larvaInstar(g) - 1;
+  float u = (g - SEG[i][0]) / (SEG[i][1] - SEG[i][0]);
+  u = u < 0 ? 0 : u > 1 ? 1 : u;
+  float lf = LEN[i][0] + (LEN[i][1] - LEN[i][0]) * u;
+  float wf = WT[i][0] + (WT[i][1] - WT[i][0]) * u;
+  len = L.lenMm * lf;
+  wt = L.weightG * wf;
+  // a grub is about a cylinder: volume = weight / density (1.05 g/cm3)
+  float rad3 = sqrtf(L.weightG * 1000.0f / 1.05f / (3.14159f * L.lenMm));
+  rad = rad3 * sqrtf(wf / lf);
+  head = L.headMm * HEAD[i];
+}
+
+static uint16_t larvaBuf[LARVA_W * LARVA_H];
+constexpr float LARVA_ARC = 4.6f;  // how far the C curls (radians)
+
+int larvaRadius(uint8_t species, float growth, int scale) {
+  float len, wt, rad, head;
+  larvaSize(species, growth, len, wt, rad, head);
+  float k = LARVA_PX_PER_MM;
+  return (int)((len * k / LARVA_ARC + rad * k + 1) * scale);
+}
+
+void larvaModel(Px &p, uint8_t species, float growth, SpriteState st, bool mold, int wiggle) {
+  p.clear();
+  const LarvaInfo &L = GRUB[species];
+  float len, wt, radMm, headMm;
+  larvaSize(species, growth, len, wt, radMm, headMm);
+  const float k = LARVA_PX_PER_MM;
+  float arc = LARVA_ARC - (wiggle ? 0.18f : 0);
+  float Rc = len * k / LARVA_ARC;           // radius of the C's centre line
+  float r = radMm * k, hr = headMm * k / 2;
+  if (r < 1.2f) r = 1.2f;
+  if (hr < 1.1f) hr = 1.1f;
+  const float cx = LARVA_W / 2.0f, cy = LARVA_H / 2.0f + 1;
+  uint16_t body = L.body, head = L.head, gut = L.gut;
+  if (growth > 92 && st == SPR_OK) body = mix565(body, rgb565(0xf0, 0xd4, 0x8a), (growth - 92) / 16);  // pre-pupa turns yellow
+  if (st == SPR_SICK) body = mix565(body, rgb565(0xc8, 0xbe, 0x8c), 0.6f);
+  if (st == SPR_DEAD) {
+    body = rgb565(0x6a, 0x5a, 0x4a);
+    head = rgb565(0x44, 0x37, 0x2f);
+    gut = rgb565(0x3a, 0x30, 0x28);
+  }
+  bool stag = !L.hairy;
+  // centre line: tail at the top, curling clockwise down the right side to
+  // the head at the lower left, which faces back up into the C
+  const float aTail = 1.66f;  // ~95 deg
+  const int N = 13;           // 3 thorax + 10 abdomen segments
+  float px[N], py[N], pr[N];
+  for (int i = 0; i < N; i++) {
+    float t = (float)i / (N - 1);  // 0 = tail, 1 = next to the head
+    float a = aTail - arc * t;
+    px[i] = cx + cosf(a) * Rc;
+    py[i] = cy - sinf(a) * Rc;
+    // thick rear abdomen, thinner thorax behind the head
+    float th = t < 0.55f ? 1.0f : 1.0f - (t - 0.55f) / 0.45f * 0.38f;
+    if (t < 0.12f) th *= 0.9f + t / 0.12f * 0.1f;  // rounded tail end
+    if (!stag && t > 0.1f && t < 0.45f) th *= 1.05f;
+    pr[i] = r * th;
+  }
+  // body, tail first so the thorax sits in front
+  for (int i = 0; i < N; i++) {
+    float t = (float)i / (N - 1);
+    uint16_t c = body;
+    if (t < 0.17f) c = mix565(body, gut, (0.17f - t) / 0.17f * (stag ? 0.45f : 0.7f));  // food in the gut shows through
+    p.ell(px[i], py[i], pr[i], pr[i], shade(c, 0.8f));
+    p.ell(px[i] - pr[i] * 0.08f, py[i] - pr[i] * 0.1f, pr[i] * 0.86f, pr[i] * 0.86f, c);
+    if (pr[i] > 2.5f) p.ell(px[i] - pr[i] * 0.34f, py[i] - pr[i] * 0.36f, pr[i] * 0.28f, pr[i] * 0.22f, shade(c, 1.12f));
+  }
+  // spiracles (breathing holes) along the side, and bristles on rhino grubs
+  const uint16_t spir = stag ? rgb565(0xc8, 0x8a, 0x40) : rgb565(0xa8, 0x5a, 0x20);
+  const uint16_t hair = rgb565(0xc0, 0xa4, 0x7c);
+  for (int i = 1; i < N - 1; i++) {
+    float dx = px[i] - cx, dy = py[i] - cy, d = sqrtf(dx * dx + dy * dy) + 0.01f;
+    float ox = dx / d, oy = dy / d;  // outward
+    if (i >= 2 && i <= 10 && pr[i] > 2.2f) {
+      float sr = pr[i] * 0.13f < 0.6f ? 0.6f : pr[i] * 0.13f;
+      p.ell(px[i] + ox * pr[i] * 0.2f, py[i] + oy * pr[i] * 0.2f, sr, sr * 1.3f, spir);
+    }
+    if (!stag && pr[i] > 3.0f && st != SPR_DEAD) {
+      for (int h = 0; h < 1; h++) {
+        float a = 0.9f + i * 0.7f;
+        p.dot(px[i] + cosf(a) * pr[i] * 0.65f, py[i] - sinf(a) * pr[i] * 0.65f, hair);
+      }
+    }
+  }
+  // three pairs of legs on the thorax, pointing into the C
+  const uint16_t leg = stag ? rgb565(0xd8, 0xa0, 0x58) : rgb565(0xc0, 0x80, 0x40);
+  float legLen = hr * (stag ? 1.7f : 1.4f) + 0.6f;
+  for (int j = 0; j < 3; j++) {
+    int i = N - 1 - j;
+    float dx = cx - px[i], dy = cy - py[i], d = sqrtf(dx * dx + dy * dy) + 0.01f;
+    float ix = dx / d, iy = dy / d;  // inward
+    float x0 = px[i] + ix * pr[i] * 0.55f, y0 = py[i] + iy * pr[i] * 0.55f;
+    float x1 = x0 + ix * legLen * 0.6f, y1 = y0 + iy * legLen * 0.6f;
+    float x2 = x1 + ix * legLen * 0.4f + 0.4f * legLen * (j - 1) * 0.3f, y2 = y1 + iy * legLen * 0.4f + legLen * 0.3f;
+    float lw = hr * 0.18f < 0.5f ? 0.5f : hr * 0.18f;
+    p.stroke(x0, y0, x1, y1, lw, leg);
+    p.stroke(x1, y1, x2, y2, lw * 0.8f, shade(leg, 0.8f));
+  }
+  // head capsule beyond the last segment, facing on round the C
+  float aHead = aTail - arc - (hr + pr[N - 1] * 0.4f) / (Rc + 0.01f);
+  float hx = cx + cosf(aHead) * Rc, hy = cy - sinf(aHead) * Rc;
+  p.ell(hx, hy, hr * 1.02f, hr * 1.1f, shade(head, 0.78f));
+  p.ell(hx - hr * 0.12f, hy - hr * 0.14f, hr * 0.85f, hr * 0.92f, head);
+  if (hr > 2) p.ell(hx - hr * 0.35f, hy - hr * 0.4f, hr * 0.25f, hr * 0.2f, shade(head, 1.25f));
+  // jaws: dark tips pointing ahead along the curl
+  float fa = aHead - 1.5708f;  // direction of travel round the C
+  float fx = cosf(fa), fy = -sinf(fa);
+  p.stroke(hx + fx * hr * 0.7f, hy + fy * hr * 0.7f, hx + fx * hr * 1.35f, hy + fy * hr * 1.35f,
+           hr * 0.22f < 0.5f ? 0.5f : hr * 0.22f, rgb565(0x22, 0x14, 0x0c));
+  if (mold) {
+    uint32_t s = 12345;
+    for (int i = 0; i < 60; i++) {
+      s = s * 1103515245 + 12345;
+      int x = (s >> 8) % LARVA_W, y = (s >> 16) % LARVA_H;
+      if (p.get(x, y) != Px::CLEAR) p.set(x, y, (s & 1) ? rgb565(0xa9, 0xd8, 0x6e) : rgb565(0xee, 0xf8, 0xd8));
+    }
+  }
+  p.outline(st == SPR_DEAD ? rgb565(0x22, 0x1a, 0x14) : rgb565(0x5a, 0x3a, 0x22));
+}
+
 // Top-down sprites are centred on what was drawn, so long horns stay on screen.
 static void blitTop(Gfx &g, const Px &p, int cx, int cy, int scale, bool flipY) {
   int x0, y0, x1, y1;
@@ -194,9 +328,12 @@ void drawBeetle(Gfx &g, const Beetle &b, int cx, int cy, int scale, int frame) {
   int bob = (frame & 1) ? scale : 0;
   switch (b.stage) {
     case LARVA:
-      larvaSprite(p, (b.mold || b.mites || b.heat > 70) ? SPR_SICK : SPR_OK, b.mold, frame & 1);
-      bob = 0;
-      break;
+    {
+      Px lp(LARVA_W, LARVA_H, larvaBuf);
+      larvaModel(lp, b.species, b.growth, (b.mold || b.mites || b.heat > 70) ? SPR_SICK : SPR_OK, b.mold, frame & 1);
+      lp.blit(g, cx - LARVA_W * scale / 2, cy - LARVA_H * scale / 2, scale);
+      return;
+    }
     case PUPA:
       beetleSprite(p, b.species, true, SPR_OK, 0, topScale(b.species, 0));
       bob = 0;
@@ -205,7 +342,12 @@ void drawBeetle(Gfx &g, const Beetle &b, int cx, int cy, int scale, int frame) {
       beetleSprite(p, b.species, false, SPR_OK, frame, topScale(b.species, b.sizeMm));
       break;
     case DEAD:
-      if (b.hp == 0) larvaSprite(p, SPR_DEAD, false, 0);  // died before adulthood
+      if (b.hp == 0) {  // died before adulthood
+        Px lp(LARVA_W, LARVA_H, larvaBuf);
+        larvaModel(lp, b.species, b.growth, SPR_DEAD, false, 0);
+        lp.blit(g, cx - LARVA_W * scale / 2, cy - LARVA_H * scale / 2, scale);
+        return;
+      }
       else beetleSprite(p, b.species, false, SPR_DEAD, 0, topScale(b.species, b.sizeMm));
       bob = 0;
       break;
