@@ -46,7 +46,18 @@ void beetleSprite(Px &p, uint8_t species, bool pupa, SpriteState st, int legPhas
   p.ell(cx - 3.5f, by - 3, 2.2f, 4.5f, elyL);
   p.ell(cx + 3.5f, by - 3, 1.5f, 3.5f, shade(ely, 1.18f));
   // seam
-  for (int y = (int)(by - ey + 2); y < (int)(by + ey - 1); y++) p.dot(cx, y, shade(ely, 0.55f));
+  bool herc = s.shape == SH_LONG && !pupa;
+  for (int y = (int)(by - ey + 2); y < (int)(by + ey - 1); y++)
+    p.dot(cx, y, herc ? rgb565(0x10, 0x0c, 0x0a) : shade(ely, 0.55f));
+  if (herc) {
+    // Hercules: olive-yellow wing covers with a black seam and sparse,
+    // irregular black spots (they darken to black in humid air).
+    static const float spots[][3] = {{-5, -6, 1.0f}, {-3, 2, 1.3f},  {-6.5f, 4, 0.9f}, {-2, 7, 1.1f},
+                                     {4, -5, 1.2f},  {6.5f, 1, 1.0f}, {3, 5, 1.3f},    {5, 8, 0.8f},
+                                     {-4, -1, 0.8f}, {2, -1, 0.7f},  {-6, -3, 0.6f},  {7, -2, 0.6f}};
+    uint16_t spot = st == SPR_DEAD ? rgb565(0x30, 0x30, 0x30) : rgb565(0x14, 0x10, 0x0c);
+    for (auto &sp : spots) p.ell(cx + sp[0], by + sp[1], sp[2], sp[2] * 0.9f, spot);
+  }
 
   // pronotum
   float pry = by - ey - 2.5f;
@@ -87,10 +98,15 @@ void beetleSprite(Px &p, uint8_t species, bool pupa, SpriteState st, int legPhas
       p.stroke(cx, 1, cx + 2, 4, 0.7f, horn);
       p.stroke(cx - 2, hy - 2, cx - 2, hy - 16, 1.0f, horn);
       break;
-    case SH_TRIDENT:  // Neptune: long centre horn and two short side spikes
-      p.stroke(cx, pry - 2, cx, 5, 1.4f, horn);
-      p.stroke(cx - 4, pry - 2, cx - 7, hy - 8, 1.0f, horn);
-      p.stroke(cx + 4, pry - 2, cx + 7, hy - 8, 1.0f, horn);
+    case SH_TRIDENT:
+      // Neptune: the lower (head) horn is the longest, longer than the body;
+      // the upper (thoracic) horn is shorter, with a short spike on each side.
+      p.stroke(cx, hy, cx, 1, 1.2f, horn);
+      p.stroke(cx, 1, cx - 1.5f, 3, 0.6f, horn);
+      p.stroke(cx, 1, cx + 1.5f, 3, 0.6f, horn);
+      p.stroke(cx, pry - 2, cx, hy - 14, 1.6f, horn);
+      p.stroke(cx - 4.5f, pry - 1, cx - 7, hy - 6, 1.0f, horn);
+      p.stroke(cx + 4.5f, pry - 1, cx + 7, hy - 6, 1.0f, horn);
       break;
     case SH_GIRAFFE:  // very long, nearly straight jaws
       p.stroke(cx - 3, hy - 1, cx - 7, hy - 20, 1.1f, horn);
@@ -162,6 +178,13 @@ void sideSprite(Px &p, uint8_t species, SpriteState st, int legPhase, float k) {
   p.ell(bx, by + 8, 15, horned ? 9.5f : 8.0f, ely);
   p.ell(bx - 3, by - 4 + 8, 8, 2.2f, shade(ely, 1.35f));            // shine
   for (int x = 12; x < 39; x++) p.dot(x, by + 8 + (horned ? 6 : 5), shade(ely, 0.6f));  // wing edge
+  if (s.shape == SH_LONG) {  // Hercules: sparse black spots on olive-yellow
+    static const float spots[][3] = {{14, 27, 1.0f}, {19, 24, 1.2f}, {24, 29, 1.3f}, {29, 25, 1.0f},
+                                     {33, 30, 1.1f}, {20, 31, 0.9f}, {36, 25, 0.8f}, {28, 32, 0.8f},
+                                     {16, 31, 0.7f}};
+    uint16_t spot = st == SPR_DEAD ? rgb565(0x30, 0x30, 0x30) : rgb565(0x14, 0x10, 0x0c);
+    for (auto &sp : spots) p.ell(sp[0], sp[1], sp[2], sp[2] * 0.9f, spot);
+  }
   float px_ = 41, py = horned ? 19 : 21;
   p.ell(px_, py + 8, horned ? 6.5f : 5.5f, horned ? 6.5f : 5.0f, body);  // pronotum
   p.ell(px_ - 1, py - 3 + 8, 2.5f, 1.3f, shade(body, 1.4f));
@@ -207,10 +230,16 @@ void sideSprite(Px &p, uint8_t species, SpriteState st, int legPhase, float k) {
       for (int x = 52; x < 88; x += 3) p.dot(x, 18, rgb565(0xc8, 0xa0, 0x60));  // hairy underside
       break;
     case SH_TRIDENT:
-      p.stroke(44, 14 + 8, 55, 9 + 8, 1.4f, horn);
-      p.stroke(55, 9 + 8, 63, 8 + 8, 1.0f, horn);
-      p.stroke(47, 13 + 8, 51, 7 + 8, 0.8f, horn);
-      p.stroke(51, 22 + 8, 57, 17 + 8, 1.0f, horn);
+      // lower (head) horn: longest, sweeping forward and up, longer than the body
+      p.stroke(51, 31, 66, 26, 1.3f, horn);
+      p.stroke(66, 26, 82, 18, 1.1f, horn);
+      p.stroke(82, 18, 94, 8, 0.9f, horn);
+      p.stroke(94, 8, 96, 4, 0.7f, horn);
+      // upper (thoracic) horn: shorter, curving down over the lower one
+      p.stroke(44, 21, 58, 15, 1.4f, horn);
+      p.stroke(58, 15, 70, 15, 1.0f, horn);
+      p.stroke(70, 15, 74, 19, 0.7f, horn);
+      p.stroke(46, 20, 50, 13, 0.8f, horn);  // side spike
       break;
     case SH_GIRAFFE:
       p.stroke(52, 31, 72, 28, 1.1f, horn);  // jaws almost as long as the body

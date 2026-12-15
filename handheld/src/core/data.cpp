@@ -28,7 +28,7 @@ const Species SPECIES[SPECIES_COUNT] = {
     {"CAUCASUS", "ด้วงกว่างสามเขาคอเคซัส", true, METAL, 105, 31, 20, 17, SOIL, 6, 60, 130,
      HEX(0x1d2a2c), HEX(0x28403f), HEX(0x1b2828), SH_THREE, FX_ALL, "TRIPLE HORN"},
     {"HERCULES", "ด้วงกว่างเฮอร์คิวลีส", true, EARTH, 125, 28, 26, 13, SOIL, 8, 70, 172,
-     HEX(0x1b1716), HEX(0xbba45c), HEX(0x1b1716), SH_LONG, FX_HEAVY, "GIANT THROW"},
+     HEX(0x15110f), HEX(0xb3a55a), HEX(0x15110f), SH_LONG, FX_HEAVY, "GIANT THROW"},
     {"NEPTUNE", "ด้วงกว่างเนปจูน", true, WATER, 110, 27, 24, 16, WOODCHIP, 7, 60, 160,
      HEX(0x1d1a18), HEX(0x2d2723), HEX(0x1d1a18), SH_TRIDENT, FX_DRAIN, "TRIDENT WAVE"},
     {"GIRAFFE STAG", "ด้วงคีมยีราฟ", false, WOOD, 90, 30, 18, 24, KINSHI, 7, 50, 124,
