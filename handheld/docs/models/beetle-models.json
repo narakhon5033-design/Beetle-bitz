@@ -19,10 +19,16 @@
       "record_mm": 75,
       "body_plan": "rhino",
       "shapes": [
-        {"kind": "tube", "role": "horn", "mirror": false, "radius": [3.2, 0.9], "points": [[2, 0, 12], [7, 0, 17], [12, 0, 21], [18, 0, 22], [23, 0, 20], [25.5, 0, 16.5], [26, 0, 14.5]]},
-        {"kind": "tube", "role": "horn", "mirror": true, "radius": [0.9, 0.5], "points": [[26, 0, 14.5], [27, 2, 12.5]]},
-        {"kind": "tube", "role": "horn", "mirror": false, "radius": [2.4, 0.9], "points": [[9, 0, 1], [15, 0, 0], [20, 0, 1], [23.5, 0, 4], [25, 0, 7.5]]},
-        {"kind": "tube", "role": "horn", "mirror": true, "radius": [0.9, 0.5], "points": [[25, 0, 7.5], [25, 2, 9.5]]}
+        {"kind": "tube", "role": "horn", "mirror": false, "radius": [4.5, 1], "points": [[2, 0, 10], [6, 0, 17], [11, 0, 21], [17, 0, 22.5], [22, 0, 22], [25, 0, 19.5], [26, 0, 17]]},
+        {"kind": "tube", "role": "horn", "mirror": false, "radius": [1, 0.5], "points": [[26, 0, 17], [27.5, 0, 14.5]]},
+        {"kind": "tube", "role": "horn", "mirror": false, "radius": [1, 0.5], "points": [[26, 0, 17], [24.8, 0, 15]]},
+        {"kind": "tube", "role": "horn", "mirror": false, "radius": [2.6, 1], "points": [[9, 0, 1], [14, 0, -1], [19, 0, -1], [23, 0, 1], [25.5, 0, 5], [26, 0, 8.5]]},
+        {"kind": "tube", "role": "horn", "mirror": false, "radius": [1.2, 0.5], "points": [[21, 0, -0.5], [23, 0, -2.5]]},
+        {"kind": "tube", "role": "horn", "mirror": false, "radius": [1, 0.5], "points": [[26, 0, 8.5], [25, 0, 10.8]]},
+        {"kind": "tube", "role": "horn", "mirror": false, "radius": [1, 0.5], "points": [[26, 0, 8.5], [27.8, 0, 10.2]]},
+        {"kind": "tube", "role": "leg", "mirror": true, "radius": [1, 0.6], "points": [[3, 5, 1], [12, 11, 0], [21, 13, -6]]},
+        {"kind": "tube", "role": "leg", "mirror": true, "radius": [1, 0.6], "points": [[-6, 7, 1], [-6, 14, -1], [-8, 16, -6]]},
+        {"kind": "tube", "role": "leg", "mirror": true, "radius": [1, 0.6], "points": [[-16, 7, 1], [-24, 13, 0], [-32, 15, -6]]}
       ]
     },
     "cc": {
@@ -30,11 +36,15 @@
       "record_mm": 130,
       "body_plan": "rhino",
       "shapes": [
-        {"kind": "tube", "role": "horn", "mirror": true, "radius": [2.6, 0.7], "points": [[3, 6, 12], [8, 8, 18], [14, 9.5, 23], [21, 9.5, 25], [27, 8, 23], [31, 6, 18], [32, 5, 14]]},
-        {"kind": "tube", "role": "horn", "mirror": false, "radius": [1.2, 0.5], "points": [[6, 0, 13], [11, 0, 13]]},
-        {"kind": "tube", "role": "horn", "mirror": false, "radius": [2.4, 0.8], "points": [[10, 0, 1], [17, 0, 0], [23, 0, 3], [27, 0, 9], [29, 0, 15], [28.5, 0, 18]]},
-        {"kind": "tube", "role": "horn", "mirror": false, "radius": [1.1, 0.5], "points": [[20, 0, 2], [21.5, 0, 6]]},
-        {"kind": "tube", "role": "leg", "mirror": true, "radius": [1, 0.6], "points": [[3, 5, 1], [14, 12, 1], [24, 14, -6]]}
+        {"kind": "tube", "role": "horn", "mirror": true, "radius": [2.4, 0.7], "points": [[0, 6, 13], [6, 8, 16], [12, 9, 18.5], [18, 9, 20.5], [23, 8, 22], [27, 6.5, 23.5]]},
+        {"kind": "tube", "role": "horn", "mirror": false, "radius": [1.5, 0.4], "points": [[5, 0, 12], [10, 0, 13]]},
+        {"kind": "tube", "role": "horn", "mirror": false, "radius": [2.4, 0.8], "points": [[9, 0, 1], [15, 0, 0], [20, 0, 1], [23, 0, 5], [24.5, 0, 11], [24.5, 0, 15], [23, 0, 18]]},
+        {"kind": "tube", "role": "horn", "mirror": false, "radius": [1.2, 0.5], "points": [[17, 0, 1], [19, 0, 3.5]]},
+        {"kind": "tube", "role": "hair", "mirror": true, "radius": [0.6, 0.6], "points": [[-3, 0, 13.6], [-3, 4.5, 12.2], [-3, 7, 9.7], [-3, 7.8, 6]]},
+        {"kind": "blob", "role": "hair", "mirror": true, "center": [9, 2.5, 0], "radii": [1, 1, 1]},
+        {"kind": "tube", "role": "leg", "mirror": true, "radius": [1, 0.6], "points": [[3, 5, 1], [15, 12, 0], [29, 14, -6]]},
+        {"kind": "tube", "role": "leg", "mirror": true, "radius": [1, 0.6], "points": [[-6, 7, 1], [-7, 14, 0], [-9, 16, -6]]},
+        {"kind": "tube", "role": "leg", "mirror": true, "radius": [1, 0.6], "points": [[-16, 7, 1], [-26, 13, 0], [-35, 15, -6]]}
       ]
     },
     "hc": {

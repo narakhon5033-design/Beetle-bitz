@@ -44,30 +44,44 @@ static const Shape3 JP[] = {
     TUBE(R_HORN, true, 1.0f, 0.5f, 3, {18, 0, 16}, {20, 2, 20}, {21.5f, 3, 23}),
     TUBE(R_HORN, true, 1.0f, 0.5f, 3, {18, 0, 16}, {16, 2, 20}, {14, 3, 22}),
 };
-// Thai kwang (Xylotrupes gideon), modelled on a photo the owner sent: the
-// chest horn rises steeply from the pronotum, arches high, then hooks down and
-// forward to a forked tip; the head horn runs forward low and turns up to a
-// forked tip, so the two close like a pincer. Glossy black all over.
+// Thai kwang (Xylotrupes gideon), corrected from the owner's drawing over the
+// side view: a very thick chest horn grows from the whole front of the tall
+// pronotum, runs forward high and hooks down to a forked tip; the head horn runs
+// forward low with a tooth under the bend, then turns up to a forked tip, so
+// the two make a wide round "C". Long legs; glossy black all over.
 static const Shape3 SG[] = {
-    TUBE(R_HORN, false, 3.2f, 0.9f, 7, {2, 0, 12}, {7, 0, 17}, {12, 0, 21}, {18, 0, 22}, {23, 0, 20},
-         {25.5f, 0, 16.5f}, {26, 0, 14.5f}),
-    TUBE(R_HORN, true, 0.9f, 0.5f, 2, {26, 0, 14.5f}, {27, 2, 12.5f}),
-    TUBE(R_HORN, false, 2.4f, 0.9f, 5, {9, 0, 1}, {15, 0, 0}, {20, 0, 1}, {23.5f, 0, 4}, {25, 0, 7.5f}),
-    TUBE(R_HORN, true, 0.9f, 0.5f, 2, {25, 0, 7.5f}, {25, 2, 9.5f}),
+    TUBE(R_HORN, false, 4.5f, 1.0f, 7, {2, 0, 10}, {6, 0, 17}, {11, 0, 21}, {17, 0, 22.5f}, {22, 0, 22},
+         {25, 0, 19.5f}, {26, 0, 17}),
+    TUBE(R_HORN, false, 1.0f, 0.5f, 2, {26, 0, 17}, {27.5f, 0, 14.5f}),
+    TUBE(R_HORN, false, 1.0f, 0.5f, 2, {26, 0, 17}, {24.8f, 0, 15}),
+    TUBE(R_HORN, false, 2.6f, 1.0f, 6, {9, 0, 1}, {14, 0, -1}, {19, 0, -1}, {23, 0, 1}, {25.5f, 0, 5},
+         {26, 0, 8.5f}),
+    TUBE(R_HORN, false, 1.2f, 0.5f, 2, {21, 0, -0.5f}, {23, 0, -2.5f}),
+    TUBE(R_HORN, false, 1.0f, 0.5f, 2, {26, 0, 8.5f}, {25, 0, 10.8f}),
+    TUBE(R_HORN, false, 1.0f, 0.5f, 2, {26, 0, 8.5f}, {27.8f, 0, 10.2f}),
+    TUBE(R_LEG, true, 1.0f, 0.6f, 3, {3, 5, 1}, {12, 11, 0}, {21, 13, -6}),
+    TUBE(R_LEG, true, 1.0f, 0.6f, 3, {-6, 7, 1}, {-6, 14, -1}, {-8, 16, -6}),
+    TUBE(R_LEG, true, 1.0f, 0.6f, 3, {-16, 7, 1}, {-24, 13, 0}, {-32, 15, -6}),
 };
-// Caucasus (Chalcosoma caucasus), modelled on a photo the owner sent: two long
-// chest horns from the front corners of the pronotum climb high, bow outward,
-// then hook down and in at the tips; a small spike sits between them; the head
-// horn is long, sweeps forward and up with a tooth on top, and its tip turns
-// back. Very long front legs; dark pronotum, bronze-green sheen on the wings.
+// Caucasus (Chalcosoma caucasus), corrected from the owner's drawing over the
+// side view: two long, nearly straight chest horns from the top of the
+// pronotum climb forward and up, bowing apart from above; a short spike points
+// forward between them; the head horn runs forward low, then rises steeply with
+// its tip turning back, and has a tooth at the bend. Orange-brown hair at the
+// pronotum edge and under the head. Very long legs, the front pair longest;
+// dark pronotum, olive-bronze wing covers.
 static const Shape3 CC[] = {
-    TUBE(R_HORN, true, 2.6f, 0.7f, 7, {3, 6, 12}, {8, 8, 18}, {14, 9.5f, 23}, {21, 9.5f, 25}, {27, 8, 23},
-         {31, 6, 18}, {32, 5, 14}),
-    TUBE(R_HORN, false, 1.2f, 0.5f, 2, {6, 0, 13}, {11, 0, 13}),
-    TUBE(R_HORN, false, 2.4f, 0.8f, 6, {10, 0, 1}, {17, 0, 0}, {23, 0, 3}, {27, 0, 9}, {29, 0, 15},
-         {28.5f, 0, 18}),
-    TUBE(R_HORN, false, 1.1f, 0.5f, 2, {20, 0, 2}, {21.5f, 0, 6}),
-    TUBE(R_LEG, true, 1.0f, 0.6f, 3, {3, 5, 1}, {14, 12, 1}, {24, 14, -6}),  // long front legs
+    TUBE(R_HORN, true, 2.4f, 0.7f, 6, {0, 6, 13}, {6, 8, 16}, {12, 9, 18.5f}, {18, 9, 20.5f}, {23, 8, 22},
+         {27, 6.5f, 23.5f}),
+    TUBE(R_HORN, false, 1.5f, 0.4f, 2, {5, 0, 12}, {10, 0, 13}),
+    TUBE(R_HORN, false, 2.4f, 0.8f, 7, {9, 0, 1}, {15, 0, 0}, {20, 0, 1}, {23, 0, 5}, {24.5f, 0, 11},
+         {24.5f, 0, 15}, {23, 0, 18}),
+    TUBE(R_HORN, false, 1.2f, 0.5f, 2, {17, 0, 1}, {19, 0, 3.5f}),
+    TUBE(R_HAIR, true, 0.6f, 0.6f, 4, {-3, 0, 13.6f}, {-3, 4.5f, 12.2f}, {-3, 7, 9.7f}, {-3, 7.8f, 6}),
+    BLOB2(R_HAIR, 9, 2.5f, 0, 1, 1, 1),
+    TUBE(R_LEG, true, 1.0f, 0.6f, 3, {3, 5, 1}, {15, 12, 0}, {29, 14, -6}),
+    TUBE(R_LEG, true, 1.0f, 0.6f, 3, {-6, 7, 1}, {-7, 14, 0}, {-9, 16, -6}),
+    TUBE(R_LEG, true, 1.0f, 0.6f, 3, {-16, 7, 1}, {-26, 13, 0}, {-35, 15, -6}),
 };
 // Hercules (Dynastes hercules): chest horn as long as the body, golden hair
 // underneath; head horn below it curving up, toothed; olive wing covers with
@@ -171,9 +185,11 @@ void buildModel(Model3D &m, uint8_t species, bool pupa, bool dead, int legPhase)
   const Shape3 *legs = md.stagBody ? STAG_LEGS : RHINO_LEGS;
   int nb = md.stagBody ? sizeof(STAG_BODY) / sizeof(Shape3) : sizeof(RHINO_BODY) / sizeof(Shape3);
   int nl = 3;
-  bool longFront = species == 2;  // Caucasus brings its own front legs
-  for (int i = 0; i < nl; i++)
-    if (!(longFront && i == 0)) addShape(m, legs[i], s, pupa, dead, legPhase);
+  bool ownLegs = false;  // a species that brings its own legs replaces the shared ones
+  for (int i = 0; i < md.count; i++)
+    if (md.shapes[i].role == R_LEG) ownLegs = true;
+  if (!ownLegs)
+    for (int i = 0; i < nl; i++) addShape(m, legs[i], s, pupa, dead, legPhase);
   for (int i = 0; i < nb; i++) addShape(m, body[i], s, pupa, dead, legPhase);
   for (int i = 0; i < md.count; i++) addShape(m, md.shapes[i], s, pupa, dead, legPhase);
   if (species == 3 && !pupa) {
