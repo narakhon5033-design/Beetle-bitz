@@ -1,0 +1,33 @@
+// 3D body plans for all nine species. Shapes are in model units (about one
+// sprite pixel each at full size): x forward to the head, y to the beetle's
+// left, z up, feet on z = -6. See docs/ANATOMY.th.md for the notes behind them.
+#pragma once
+#include "data.h"
+#include "model3d.h"
+
+namespace bb {
+
+enum Role : uint8_t { R_BODY, R_ELY, R_HORN, R_LEG, R_EYE, R_SEAM, R_HAIR, R_GOLD, R_SPOT, R_BLACK };
+enum ShapeKind : uint8_t { K_BLOB, K_TUBE };
+
+struct Shape3 {
+  ShapeKind kind;
+  Role role;
+  bool mirror;   // also draw the left/right twin (y -> -y)
+  uint8_t n;     // tube points
+  float r0, r1;  // tube radius at start and tip
+  V3 pts[7];     // blob: pts[0] = centre, pts[1] = radii
+};
+
+struct SpeciesModel {
+  bool stagBody;
+  const Shape3 *shapes;
+  uint8_t count;
+};
+
+extern const SpeciesModel MODELS[SPECIES_COUNT];
+
+// Draws a species model into p. pupa = pupal colours and no legs.
+void buildModel(Model3D &m, uint8_t species, bool pupa, bool dead, int legPhase);
+
+}  // namespace bb

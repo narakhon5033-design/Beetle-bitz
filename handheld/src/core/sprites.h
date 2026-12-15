@@ -4,7 +4,7 @@
 
 namespace bb {
 
-constexpr int SPR_W = 48, SPR_H = 64;
+constexpr int SPR_W = 48, SPR_H = 92;
 
 enum SpriteState : uint8_t { SPR_OK, SPR_SICK, SPR_DEAD };
 
