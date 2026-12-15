@@ -24,6 +24,17 @@ enum Icon : uint8_t {
   IC_PRACTICE,
   IC_HOST,
   IC_JOIN,
+  IC_ZIP,
+  IC_PLAY,
+  IC_GAME,
+  IC_BAG,
+  IC_IT_FOOD,
+  IC_IT_WATER,
+  IC_IT_VITA,
+  IC_IT_SKIN,
+  IC_IT_TIME,
+  IC_STAR,
+  IC_ANT,
   IC_COUNT
 };
 

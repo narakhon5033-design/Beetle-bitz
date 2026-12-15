@@ -165,8 +165,9 @@ static uint8_t readButtons() {
 
 static void loadWorld() {
   size_t n = prefs.getBytesLength("world");
-  if (n == sizeof(World)) prefs.getBytes("world", &world, sizeof(World));
-  if (n != sizeof(World) || world.magic != SAVE_MAGIC) worldInit(world, plat.now());
+  if (n > 0 && n <= sizeof(World)) prefs.getBytes("world", &world, n);
+  // an older save (before the ZIP box and the bag) is upgraded in place
+  if (n == 0 || n > sizeof(World) || !worldLoad(world, (uint32_t)n)) worldInit(world, plat.now());
 }
 
 static void goToSleep() {
@@ -231,7 +232,7 @@ void loop() {
   app.draw(gfx);
   tft.push(frameBuf);
   if (app.idle(ms)) {
-    lastAlerts = alertsFor(world.slot[world.active]);
+    lastAlerts = zipped(world, world.active) ? 0 : alertsFor(world.slot[world.active]);
     goToSleep();
   }
 }

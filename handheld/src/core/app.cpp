@@ -4,11 +4,17 @@
 #include <string.h>
 #include "sprites.h"
 #include "icons.h"
+#include "models.h"
 
 namespace bb {
 
-static const char *const MENU_NAME[M_COUNT] = {"STATUS", "FEED", "WATER", "CLEAN", "TRAIN",
-                                               "ARENA",  "LINK", "BOOK",  "TANK",  "CLOCK"};
+static const char *const MENU_NAME[M_COUNT] = {"STATUS", "FEED", "WATER", "CLEAN", "ZIP",  "PLAY",
+                                               "TRAIN",  "ARENA", "LINK", "BOOK",  "TANK", "CLOCK"};
+static const Icon MENU_ICON[M_COUNT] = {IC_STATUS, IC_FEED, IC_WATER, IC_CLEAN, IC_ZIP,  IC_PLAY,
+                                        IC_TRAIN,  IC_ARENA, IC_LINK, IC_BOOK,  IC_TANK, IC_CLOCK};
+static const Icon ITEM_ICON[IT_COUNT] = {IC_IT_FOOD, IC_IT_WATER, IC_IT_VITA, IC_IT_SKIN, IC_IT_TIME};
+static const char *const ITEM_HELP[IT_COUNT] = {"FULL FOOD / NOT HUNGRY", "BEST SOIL / STAMINA +1",
+                                                "ALL STATS UP", "NEW COLOUR", "LARVA AND PUPA GROW FAST"};
 static const char *const STAT_NAME[4] = {"HP", "ATK", "DEF", "SPD"};
 static const char *const STAGE_NAME[] = {"EMPTY", "LARVA", "PUPA", "ADULT", "DEAD"};
 // Every choice menu has two options.
@@ -24,6 +30,11 @@ constexpr uint32_t CHARGE_MS = 3000;
 constexpr int SHAKE_PER_PULSE = 3;
 constexpr int TAP_POWER = 7;
 constexpr uint32_t EVENT_MS = 900;
+// mini game
+constexpr uint32_t GAME_MS = 30000;
+constexpr uint32_t PRIZE_WAIT = 3600;   // seconds between prize games
+constexpr int LANE_X[3] = {CENTER - 60, CENTER, CENTER + 60};
+constexpr int CATCH_Y = 186;
 
 // ---------------------------------------------------------------- dates
 static int64_t daysFromCivil(int y, int m, int d) {
@@ -286,6 +297,7 @@ void App::update(uint32_t now, uint8_t pressed) {
       if (pressed & BTN_C) go(SC_HOME);
       if (pressed & BTN_B) {
         startLarva(cur(), sel, p.random32() % NAME_COUNT, p.now());
+        memset(&w.ext[w.active], 0, sizeof(w.ext[w.active]));
         p.save(w);
         go(SC_HOME);
         say("NEW LARVA!", NAMES[cur().nameIdx]);
@@ -325,6 +337,46 @@ void App::update(uint32_t now, uint8_t pressed) {
       }
       break;
 
+    case SC_PLAY:
+      if (pressed & BTN_A) sel = (sel + 1) % 2;
+      if (pressed & BTN_C) go(SC_HOME);
+      if (pressed & BTN_B) {
+        if (sel == 0) startGame();
+        else {
+          go(SC_BAG);
+          sel = 0;
+          for (int i = 0; i < IT_COUNT; i++)
+            if (w.items[i]) { sel = i; break; }
+        }
+      }
+      break;
+
+    case SC_GAME:
+      updateGame(pressed);
+      break;
+
+    case SC_GAME_END:
+      if (pressed && ms - sceneAt > 800) go(SC_HOME);
+      break;
+
+    case SC_BAG:
+      if (pressed & BTN_A) sel = (sel + 1) % IT_COUNT;
+      if (pressed & BTN_C) go(SC_HOME);
+      if (pressed & BTN_B) {
+        const char *r = useItem(w, w.active, (Item)sel, p.now());
+        if (r) {
+          p.save(w);
+          go(SC_HOME);
+          say(ITEM_NAME[sel], r, 2000);
+          tone(2000, 90);
+        } else if (!w.items[sel]) {
+          say("NONE LEFT", "PLAY THE GAME");
+        } else {
+          say("CAN'T USE NOW", zipped(w, w.active) ? "IT'S IN ZIP BOX" : "");
+        }
+      }
+      break;
+
     case SC_CONFIRM:
       if (pressed & BTN_A) sel = !sel;
       if (pressed & BTN_C) go(SC_HOME);
@@ -345,7 +397,26 @@ void App::update(uint32_t now, uint8_t pressed) {
 
 void App::doMenu(MenuItem m) {
   Beetle &b = cur();
+  if (zipped(w, w.active) && (m == M_FEED || m == M_WATER || m == M_CLEAN || m == M_TRAIN)) {
+    say("IN ZIP BOX", "TAKE IT OUT FIRST");
+    menu = -1;
+    return;
+  }
   switch (m) {
+    case M_ZIP:
+      if (!zipToggle(w, w.active, p.now())) {
+        say("NOTHING TO ZIP");
+      } else {
+        bool in = zipped(w, w.active);
+        p.save(w);
+        say(in ? "ZIP! TIME STOP" : "UNZIPPED", in ? "SAFE IN THE BOX" : "TIME RUNS AGAIN", 2000);
+        tone(in ? 600 : 1400, 120);
+      }
+      break;
+    case M_PLAY:
+      go(SC_PLAY);
+      sel = 0;
+      break;
     case M_STATUS:
       if (b.stage == EMPTY) say("TANK IS EMPTY", "USE TANK MENU");
       else go(SC_STATUS);
@@ -691,7 +762,47 @@ void App::drawChoice2(Gfx &g, const char *title, uint8_t icon0, const char *labe
 }
 
 void App::draw(Gfx &g) {
+  // the active beetle wears its skin everywhere except fights and the picker
+  setSkin(scene == SC_BATTLE || scene == SC_NEW ? 0 : w.ext[w.active].skin);
   switch (scene) {
+    case SC_PLAY: {
+      drawChoice2(g, "PLAY", IC_GAME, "GAME", IC_BAG, "BAG", sel);
+      char buf[28];
+      if (sel == 0) {
+        uint32_t now = p.now();
+        uint32_t ready = w.prizeAt + PRIZE_WAIT;
+        if (!w.prizeAt || now >= ready || now < w.prizeAt) snprintf(buf, sizeof(buf), "WIN ITEMS!");
+        else snprintf(buf, sizeof(buf), "PRIZES IN %dM", (int)((ready - now + 59) / 60));
+      } else {
+        int n = 0;
+        for (int i = 0; i < IT_COUNT; i++) n += w.items[i];
+        snprintf(buf, sizeof(buf), "%d ITEMS", n);
+      }
+      g.text(CENTER, 180, buf, C_GOLD, 1, MIDDLE);
+      break;
+    }
+    case SC_GAME: drawGame(g); break;
+    case SC_GAME_END: {
+      frame(g, C_BG);
+      g.text(CENTER, 40, hearts ? "TIME UP!" : "OUCH! ANTS", C_GOLD, 2, MIDDLE);
+      drawIcon(g, IC_STAR, CENTER - 24, 72, 2);
+      char buf[16];
+      snprintf(buf, sizeof(buf), "%d", score);
+      g.text(CENTER + 4, 66, buf, C_TEXT, 2);
+      if (prizeN) {
+        g.text(CENTER, 98, "YOU GOT", C_GREEN, 1, MIDDLE);
+        for (int i = 0; i < prizeN; i++) {
+          int x = CENTER - (prizeN - 1) * 32 + i * 64;
+          g.roundRect(x - 28, 112, 56, 56, 10, C_PANEL);
+          drawIcon(g, ITEM_ICON[prize[i]], x, 140, 3);
+        }
+        g.text(CENTER, 180, prizeN == 1 ? ITEM_NAME[prize[0]] : "SEE BAG", C_GOLD, 1, MIDDLE);
+      } else {
+        g.text(CENTER, 130, prizesOn ? "NO PRIZE THIS TIME" : "JUST FOR FUN", C_DIM, 1, MIDDLE);
+      }
+      break;
+    }
+    case SC_BAG: drawBag(g); break;
     case SC_HOME: drawHome(g); break;
     case SC_STATUS: drawStatus(g); break;
     case SC_FOOD: {
@@ -826,6 +937,7 @@ void App::draw(Gfx &g) {
     }
   }
   if (msgUntil > ms) panel(g, msg[0], msg[1]);
+  setSkin(0);
 }
 
 // A small grave: soil mound, headstone with the beetle's name, a flower,
@@ -869,18 +981,61 @@ void App::drawHome(Gfx &g) {
   static const uint16_t SOIL_TOP[3] = {rgb565(0xc4, 0xa0, 0x70), rgb565(0x96, 0x6a, 0x3c), rgb565(0x66, 0x44, 0x24)};
   int wet = 1;
   if (inSoil) wet = b.moist >= 66 ? 2 : b.moist >= 33 ? 1 : 0;
-  uint16_t soilCol = SOIL_COL[wet], soilTop = SOIL_TOP[wet];
+  bool box = zipped(w, w.active);
+  uint32_t t0 = box ? 0 : ms;  // in the ZIP box nothing moves
+  // A kinshi (fungus) bottle for stag larvae: a cream block of white mould
+  // instead of soil. Moisture shades it the same three steps.
+  bool kinshi = inSoil && b.food == KINSHI;
+  static const uint16_t KIN_COL[3] = {rgb565(0xf4, 0xee, 0xdc), rgb565(0xe4, 0xda, 0xbe), rgb565(0xcc, 0xbc, 0x96)};
+  uint16_t soilCol = kinshi ? KIN_COL[wet] : SOIL_COL[wet];
+  uint16_t soilTop = kinshi ? C_WHITE : SOIL_TOP[wet];
   for (int y = soilY; y < 240; y++) {
     int dx = (int)sqrtf((float)(119 * 119 - (y - CENTER) * (y - CENTER)));
     g.hline(CENTER - dx, y, dx * 2, y < soilY + 3 ? soilTop : soilCol);
   }
-  bool kinshi = inSoil && b.food == KINSHI && b.foodLeft > 0;
-  for (int i = 0; i < 40; i++) {  // fixed soil specks; white threads in a kinshi bottle
-    int x = 20 + (i * 53) % 200, y = soilY + 6 + (i * 37) % (236 - soilY);
-    int dx = x - CENTER, dy = y - CENTER;
-    if (dx * dx + dy * dy >= 112 * 112) continue;
-    if (kinshi && (i % 3) == 0) g.fillRect(x, y, 6, 1, rgb565(0xee, 0xe8, 0xd8));
-    else g.fillRect(x, y, 2, 2, soilTop);
+  auto inCircle = [](int x, int y, int r) { return (x - CENTER) * (x - CENTER) + (y - CENTER) * (y - CENTER) < r * r; };
+  if (kinshi) {
+    // fluffy white mould on top, eaten brown patches growing as the food runs out
+    for (int x = 4; x < 236; x += 7) {
+      int bump = 2 + (x * 7) % 3;
+      if (inCircle(x, soilY - 1, 118)) g.fillCircle(x, soilY + 1, bump, C_WHITE);
+    }
+    const uint16_t eaten = rgb565(0xa8, 0x76, 0x3c), frass = rgb565(0x6e, 0x46, 0x22);
+    int patches = (int)((100 - b.foodLeft) * 22 / 100 + 0.5f);
+    for (int i = 0; i < patches; i++) {
+      int x = 30 + (i * 71) % 180, y = soilY + 14 + (i * 43) % (224 - soilY);
+      if (!inCircle(x, y, 104)) continue;
+      int rx = 7 + (i * 5) % 7, ry = 4 + (i * 3) % 4;
+      g.fillEllipse(x, y, rx, ry, eaten);
+      g.fillRect(x - 2, y, 2, 2, frass);
+      g.fillRect(x + 3, y - 1, 2, 2, frass);
+    }
+    for (int i = 0; i < 30; i++) {  // white mould threads
+      int x = 20 + (i * 53) % 200, y = soilY + 8 + (i * 37) % (230 - soilY);
+      if (inCircle(x, y, 112)) g.fillRect(x, y, 5, 1, rgb565(0xff, 0xff, 0xf6));
+    }
+  } else {
+    for (int i = 0; i < 40; i++) {  // fixed soil specks
+      int x = 20 + (i * 53) % 200, y = soilY + 6 + (i * 37) % (236 - soilY);
+      if (inCircle(x, y, 112)) g.fillRect(x, y, 2, 2, soilTop);
+    }
+    if (inSoil) {
+      // leaf-mould crumbs: as many as there is food left, so an empty tank shows
+      const uint16_t crumb[3] = {rgb565(0xf0, 0xc0, 0x50), rgb565(0x9c, 0xa8, 0x3c), rgb565(0xd8, 0x84, 0x3a)};
+      int n = (int)(b.foodLeft * 44 / 100 + 0.5f);
+      for (int i = 0; i < n; i++) {
+        uint32_t hsh = (uint32_t)(i + 1) * 2654435761u;  // scattered, but the same every frame
+        int x = 24 + (int)((hsh >> 8) % 192), y = soilY + 8 + (int)((hsh >> 20) % (226 - soilY));
+        if (!inCircle(x, y, 108)) continue;
+        uint16_t c = crumb[i % 3];
+        if (i & 1) {  // a flat flake of leaf
+          g.fillRect(x, y, 6, 3, c);
+          g.fillRect(x + 1, y + 1, 4, 1, shade(c, 0.75f));
+        } else {
+          g.fillRect(x, y, 3, 4, c);
+        }
+      }
+    }
   }
   if (b.stage == EMPTY) {
     g.text(CENTER, 96, "EMPTY TANK", C_INK, 2, MIDDLE);
@@ -894,11 +1049,30 @@ void App::drawHome(Gfx &g) {
   } else if (b.stage == DEAD) {
     drawGrave(g, b, frameN);
   } else if (inSoil) {
-    // the larva or pupa lies in its own chamber in the soil
-    uint16_t cell = shade(soilCol, 0.6f);
-    g.fillEllipse(CENTER, 160, 46, 30, cell);
-    if (b.stage == LARVA) drawBeetle(g, b, CENTER, 160, 2, frameN);
-    else drawSidePose(g, b.species, b.sizeMm ? b.sizeMm : 0, CENTER + 36, 176, 1.5f, 0, false, 0, 0, SPR_PUPA);
+    uint16_t cell = kinshi ? rgb565(0x8e, 0x62, 0x34) : shade(soilCol, 0.6f);
+    uint16_t tunnel = kinshi ? rgb565(0xb4, 0x84, 0x4c) : shade(soilCol, 0.78f);
+    if (b.stage == LARVA) {
+      // the larva rests in its chamber, then now and then digs to a new spot
+      static const int SPOT[4][2] = {{CENTER - 38, 162}, {CENTER + 8, 150}, {CENTER + 40, 168}, {CENTER - 2, 176}};
+      const uint32_t CYCLE = 24000, REST = 16000;
+      int i = (int)((t0 / CYCLE) % 4), j = (i + 1) % 4;
+      uint32_t ph = t0 % CYCLE;
+      float u = ph < REST ? 0 : (float)(ph - REST) / (CYCLE - REST);
+      int x = SPOT[i][0] + (int)((SPOT[j][0] - SPOT[i][0]) * u), y = SPOT[i][1] + (int)((SPOT[j][1] - SPOT[i][1]) * u);
+      int from = SPOT[i][0], fy = SPOT[i][1];
+      g.fillEllipse(from, fy, 40, 26, tunnel);  // the old chamber stays as a tunnel
+      for (int k = 0; k <= 8; k++) {
+        float v = u * k / 8;
+        g.fillEllipse(from + (int)((SPOT[j][0] - from) * v), fy + (int)((SPOT[j][1] - fy) * v), 22, 16, tunnel);
+      }
+      bool moving = u > 0 && u < 1;
+      g.fillEllipse(x, y, moving ? 34 : 46, moving ? 24 : 30, cell);
+      int wig = box ? 0 : moving ? (int)((t0 / 150) & 1) : frameN;
+      drawBeetle(g, b, x, y, 2, wig);
+    } else {
+      g.fillEllipse(CENTER, 160, 46, 30, cell);
+      drawSidePose(g, b.species, b.sizeMm ? b.sizeMm : 0, CENTER + 36, 176, 1.5f, 0, false, 0, 0, SPR_PUPA);
+    }
   } else {
     // adult: a log on the soil to walk on, a jelly cup to eat from
     const uint16_t bark = rgb565(0x7a, 0x4a, 0x26), barkHi = rgb565(0x9c, 0x66, 0x38);
@@ -914,15 +1088,46 @@ void App::drawHome(Gfx &g) {
     g.fillRect(48, 176, 18, 4, b.hunger > 60 ? rgb565(0x90, 0x70, 0x60) : rgb565(0xe8, 0x50, 0x40));
     bool dead = b.stage == DEAD;
     // walk slowly back and forth along the log
-    float ph = dead ? 0 : (float)(ms % 16000) / 16000.0f;
+    float ph = dead || box ? 0.25f : (float)(ms % 16000) / 16000.0f;
     float tri = ph < 0.5f ? ph * 2 : 2 - ph * 2;
     bool left = ph >= 0.5f;
     int span = 34;
     int bx = CENTER - span + (int)(tri * span * 2);
-    int walkFrame = dead ? 0 : (int)((ms / 250) & 1);
+    int walkFrame = dead || box ? 0 : (int)((ms / 250) & 1);
     // the tip leads the walk: place it ahead of the body centre
     int tip = left ? bx - 40 : bx + 40;
     drawSidePose(g, b.species, b.sizeMm, tip, 150, 1.6f, walkFrame, left, 0, 0, dead ? SPR_DEAD : SPR_OK);
+  }
+  if (box) {
+    // the ZIP box: a clear lid with a zipper around the beetle, time stopped
+    int bx0 = 34, bx1 = 206, by0 = inSoil ? 112 : 104, by1 = inSoil ? 220 : 196;
+    const uint16_t glass = rgb565(0x9c, 0xd8, 0xf0), glassHi = rgb565(0xe0, 0xf6, 0xff);
+    g.line(bx0, by0, bx0, by1, 3, glass);
+    g.line(bx1, by0, bx1, by1, 3, glass);
+    g.line(bx0, by1, bx1, by1, 3, glass);
+    g.fillRect(bx0 - 2, by0 - 8, bx1 - bx0 + 5, 10, glass);
+    for (int x = bx0 + 2; x < bx1; x += 6) g.fillRect(x, by0 - 5, 3, 4, x % 12 < 6 ? C_GOLD : shade(C_GOLD, 0.7f));
+    g.line(bx0 + 14, by0 + 10, bx0 + 34, by0 + 30, 2, glassHi);  // shine on the plastic
+    g.line(bx1 - 40, by1 - 30, bx1 - 22, by1 - 12, 2, glassHi);
+    g.roundRect(CENTER - 36, by0 - 26, 72, 20, 8, C_PANEL);
+    drawIcon(g, IC_ZIP, CENTER - 22, by0 - 16, 1);
+    g.text(CENTER + 8, by0 - 22, "ZIP", C_TEXT, 2, MIDDLE);
+  }
+  // growth gauge: how far the larva is to pupating / the pupa to hatching
+  if (inSoil && menu < 0) {
+    float v = b.stage == LARVA ? b.growth / 100 : 0;
+    if (b.stage == PUPA) {
+      uint32_t now = box ? w.ext[w.active].zipAt : p.now();
+      uint32_t done = now > b.stageAt ? now - b.stageAt : 0;
+      v = done >= PUPA_TIME ? 1.0f : (float)done / PUPA_TIME;
+    }
+    char pb[8];
+    snprintf(pb, sizeof(pb), "%d%%", (int)(v * 100));
+    int gy = box ? 66 : 64;
+    g.text(CENTER - 44, gy, b.stage == LARVA ? "GROW" : "HATCH", C_INK, 1, RIGHT);
+    g.roundRect(CENTER - 39, gy - 2, 82, 11, 4, C_INK);
+    g.bar(CENTER - 38, gy - 1, 80, 9, v, box ? rgb565(0x9c, 0xd8, 0xf0) : C_GOLD, rgb565(0xe8, 0xf2, 0xd8));
+    g.text(CENTER + 48, gy, pb, C_INK, 1);
   }
   // top: clock + battery
   uint32_t t = p.now();
@@ -969,7 +1174,7 @@ void App::drawHome(Gfx &g) {
   if (menu >= 0) {
     // up in the middle of the sky, clear of the larva and the beetle
     g.roundRect(40, 62, 160, 46, 12, C_PANEL);
-    drawIcon(g, (Icon)menu, 66, 85, 2);  // menu icons follow the menu order
+    drawIcon(g, MENU_ICON[menu], 66, 85, 2);
     g.text(140, 78, MENU_NAME[menu], C_TEXT, 2, MIDDLE);
     for (int i = 0; i < M_COUNT; i++) {  // dots along the rim
       float ang = (130 + i * 10.0f) * 3.14159f / 180;
@@ -1313,6 +1518,132 @@ void App::drawTank(Gfx &g) {
       g.text(x, y + 26, STAGE_NAME[b.stage], b.stage == DEAD ? rgb565(0xb0, 0x20, 0x20) : C_INK, 1, MIDDLE);
     }
   }
+}
+
+// ---------------------------------------------------------------- mini game
+void App::startGame() {
+  dropN = 0;
+  lane = 1;
+  hearts = 3;
+  score = 0;
+  prizeN = 0;
+  uint32_t now = p.now();
+  prizesOn = !w.prizeAt || now >= w.prizeAt + PRIZE_WAIT || now < w.prizeAt;
+  gameAt = gameLast = ms;
+  nextDropAt = ms + 700;
+  catchFlashAt = 0;
+  go(SC_GAME);
+}
+
+void App::updateGame(uint8_t pressed) {
+  // one button per lane: A left, B middle, C right
+  if (pressed & BTN_A) lane = 0;
+  if (pressed & BTN_B) lane = 1;
+  if (pressed & BTN_C) lane = 2;
+  uint32_t dt = ms - gameLast;
+  if (dt > 100) dt = 100;
+  gameLast = ms;
+  uint32_t el = ms - gameAt;
+  if (ms >= nextDropAt && dropN < DROPS) {
+    Drop &d = drops[dropN++];
+    uint32_t r = p.random32();
+    int roll = r % 100;
+    d.lane = (uint8_t)((r >> 8) % 3);
+    d.y = 34;
+    d.item = 0;
+    if (el > 3000 && roll < 22) d.kind = 1;
+    else if (prizesOn && roll >= 82) {
+      d.kind = 2;
+      static const uint8_t W[IT_COUNT] = {25, 25, 18, 12, 20};  // food, water, vitamin, skin, time
+      int q = (r >> 16) % 100;
+      d.item = 0;
+      while (d.item < IT_COUNT - 1 && q >= W[d.item]) q -= W[d.item++];
+    } else d.kind = 0;
+    uint32_t gap = 820 - el / 50;
+    nextDropAt = ms + (gap < 380 ? 380 : gap);
+  }
+  float speed = 70 + el / 1000.0f * 3;  // pixels per second, a little faster each second
+  for (int i = 0; i < dropN;) {
+    Drop &d = drops[i];
+    float before = d.y;
+    d.y += speed * dt / 1000.0f;
+    bool gone = d.y > 216;
+    if (before < CATCH_Y && d.y >= CATCH_Y && d.lane == lane) {
+      gone = true;
+      catchFlashAt = ms;
+      catchFlashKind = d.kind;
+      if (d.kind == 0) {
+        score++;
+        tone(1900, 30);
+      } else if (d.kind == 1) {
+        if (hearts) hearts--;
+        tone(260, 140);
+      } else {
+        if (prizeN < 3) prize[prizeN++] = d.item;
+        else score += 3;
+        tone(2300, 90);
+      }
+    }
+    if (gone) drops[i] = drops[--dropN];
+    else i++;
+  }
+  if (el >= GAME_MS || hearts == 0) finishGame();
+}
+
+void App::finishGame() {
+  for (int i = 0; i < prizeN; i++)
+    if (w.items[prize[i]] < ITEM_MAX) w.items[prize[i]]++;
+  if (prizeN) w.prizeAt = p.now();
+  p.save(w);
+  tone(prizeN ? 1800 : 700, 160);
+  go(SC_GAME_END);
+}
+
+void App::drawGame(Gfx &g) {
+  frame(g, C_LEAF);
+  for (int l = 0; l < 3; l++) g.fillRect(LANE_X[l] - 22, 30, 44, 186, l == lane ? rgb565(0xd4, 0xee, 0xbc) : C_LEAF2);
+  // timer, score, hearts
+  uint32_t el = ms - gameAt;
+  g.bar(CENTER - 50, 12, 100, 6, 1 - (float)el / GAME_MS, C_GOLD, C_PANEL);
+  for (int i = 0; i < 3; i++) g.fillCircle(CENTER - 70 + i * 12, 40, 4, i < hearts ? C_RED : C_PANEL);
+  char buf[12];
+  snprintf(buf, sizeof(buf), "%d", score);
+  drawIcon(g, IC_STAR, CENTER + 50, 40, 1);
+  g.text(CENTER + 60, 34, buf, C_INK, 2);
+  for (int i = 0; i < prizeN; i++) drawIcon(g, ITEM_ICON[prize[i]], CENTER - 16 + i * 18, 40, 1);
+  if (!prizesOn) g.text(CENTER, 54, "JUST FOR FUN", C_INK, 1, MIDDLE);
+  for (int i = 0; i < dropN; i++) {
+    const Drop &d = drops[i];
+    Icon ic = d.kind == 0 ? IC_STAR : d.kind == 1 ? IC_ANT : ITEM_ICON[d.item];
+    if (d.kind == 2) g.fillCircle(LANE_X[d.lane], (int)d.y, 18, C_WHITE);
+    drawIcon(g, ic, LANE_X[d.lane], (int)d.y, 2);
+  }
+  // the catcher: a leaf cup under the chosen lane
+  int x = LANE_X[lane];
+  bool flash = ms - catchFlashAt < 200;
+  uint16_t cup = flash && catchFlashKind == 1 ? C_RED : rgb565(0x3e, 0x86, 0x30);
+  g.fillEllipse(x, CATCH_Y + 8, 24, 9, cup);
+  g.fillEllipse(x, CATCH_Y + 4, 20, 5, shade(cup, 1.4f));
+  for (int l = 0; l < 3; l++) {
+    static const char *const K[3] = {"A", "B", "C"};
+    g.text(LANE_X[l], 206, K[l], l == lane ? C_INK : C_DIM, 1, MIDDLE);
+  }
+}
+
+void App::drawBag(Gfx &g) {
+  frame(g, C_BG);
+  g.text(CENTER, 26, "BAG", C_GOLD, 2, MIDDLE);
+  int n = w.items[sel];
+  g.roundRect(CENTER - 52, 48, 104, 96, 14, n ? C_LEAF : C_PANEL);
+  drawIcon(g, ITEM_ICON[sel], CENTER, 92, 5);
+  char buf[12];
+  snprintf(buf, sizeof(buf), "x%d", n);
+  g.text(CENTER + 46, 128, buf, n ? C_INK : C_DIM, 2, RIGHT);
+  g.text(CENTER, 154, ITEM_NAME[sel], n ? C_TEXT : C_DIM, 2, MIDDLE);
+  g.text(CENTER, 176, ITEM_HELP[sel], C_GREEN, 1, MIDDLE);
+  for (int i = 0; i < IT_COUNT; i++)  // which page of the bag
+    g.fillCircle(CENTER - 24 + i * 12, 194, i == sel ? 4 : 2, w.items[i] ? C_GOLD : C_DIM);
+  g.text(CENTER, 210, "A:NEXT B:USE C:BACK", C_DIM, 1, MIDDLE);
 }
 
 }  // namespace bb

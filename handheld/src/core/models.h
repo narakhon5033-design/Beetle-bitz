@@ -28,6 +28,9 @@ struct SpeciesModel {
 extern const SpeciesModel MODELS[SPECIES_COUNT];
 
 // Draws a species model into p. pupa = pupal colours and no legs.
+// Colour skin for the models drawn next (0 = natural). Set it before drawing a
+// beetle and set it back to 0 afterwards.
+void setSkin(uint8_t skin);
 void buildModel(Model3D &m, uint8_t species, bool pupa, bool dead, int legPhase);
 
 }  // namespace bb

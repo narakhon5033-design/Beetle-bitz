@@ -79,9 +79,10 @@ WASM_EXPORT("world_ptr") void *world_ptr() { return &world; }
 WASM_EXPORT("world_size") int world_size() { return (int)sizeof(World); }
 WASM_EXPORT("frame_ptr") void *frame_ptr() { return fb; }
 
-// loaded: 1 if the page copied a saved world into world_ptr() first.
+// loaded: how many bytes of a saved world the page copied into world_ptr()
+// first (0 = none). Older, shorter saves are upgraded.
 WASM_EXPORT("start") void start(int loaded, uint32_t ms) {
-  if (!loaded || world.magic != SAVE_MAGIC) worldInit(world, plat.now());
+  if (loaded <= 0 || !worldLoad(world, (uint32_t)loaded)) worldInit(world, plat.now());
   app = new (appMem) App(world, plat);
   app->begin(ms);
 }

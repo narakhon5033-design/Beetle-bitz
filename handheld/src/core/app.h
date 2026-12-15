@@ -14,11 +14,11 @@ namespace bb {
 enum Scene : uint8_t {
   SC_HOME, SC_STATUS, SC_FOOD, SC_TRAIN_PICK, SC_TRAIN, SC_TRAIN_DONE, SC_ARENA,
   SC_LINK_ROLE, SC_LINK_WAIT, SC_BATTLE, SC_BATTLE_END, SC_BOOK, SC_TANK, SC_NEW,
-  SC_CLOCK, SC_CONFIRM
+  SC_CLOCK, SC_CONFIRM, SC_PLAY, SC_GAME, SC_GAME_END, SC_BAG
 };
 
 enum MenuItem : uint8_t {
-  M_STATUS, M_FEED, M_WATER, M_CLEAN, M_TRAIN, M_ARENA, M_LINK, M_BOOK, M_TANK, M_CLOCK, M_COUNT
+  M_STATUS, M_FEED, M_WATER, M_CLEAN, M_ZIP, M_PLAY, M_TRAIN, M_ARENA, M_LINK, M_BOOK, M_TANK, M_CLOCK, M_COUNT
 };
 
 class App {
@@ -85,6 +85,24 @@ class App {
   Symbol lastPickSym = S_MISS;
   uint8_t lastPickPow = 0;
 
+  // mini game: catch what falls in three lanes (A = left, B = middle, C = right)
+  struct Drop {
+    uint8_t kind;   // 0 star (points), 1 ant (avoid), 2 prize item
+    uint8_t lane, item;
+    float y;
+  };
+  static constexpr int DROPS = 6;
+  Drop drops[DROPS];
+  uint8_t dropN = 0, lane = 1, hearts = 3, score = 0, prizeN = 0;
+  uint8_t prize[3];
+  bool prizesOn = true;  // false while the prize cool-down runs
+  uint32_t gameAt = 0, gameLast = 0, nextDropAt = 0, catchFlashAt = 0;
+  uint8_t catchFlashKind = 0;
+  void startGame();
+  void updateGame(uint8_t pressed);
+  void finishGame();
+  void drawGame(Gfx &g);
+
   uint32_t aAt = 0, cAt = 0;  // when A and C were last pressed (for A+C)
   Beetle &cur() { return w.slot[w.active]; }
   // All game sounds go through here: short square-wave "pi" beeps like a
@@ -116,6 +134,7 @@ class App {
   void drawBook(Gfx &g);
   void drawTank(Gfx &g);
   void drawTrain(Gfx &g);
+  void drawBag(Gfx &g);
   void drawList(Gfx &g, const char *title, const char *const *items, int n, int selIdx);
   // Two big picture tiles side by side; the picked one is framed in gold.
   void drawChoice2(Gfx &g, const char *title, uint8_t icon0, const char *label0, uint8_t icon1,

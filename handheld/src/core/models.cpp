@@ -140,6 +140,9 @@ const SpeciesModel MODELS[SPECIES_COUNT] = {
     M(true, GF),  M(true, KT),  M(true, FL),  M(true, SM),
 };
 
+static uint8_t g_skin = 0;
+void setSkin(uint8_t skin) { g_skin = skin; }
+
 static uint16_t roleColor(Role r, const Species &s, bool pupa, bool dead) {
   uint16_t c;
   switch (r) {
@@ -153,6 +156,11 @@ static uint16_t roleColor(Role r, const Species &s, bool pupa, bool dead) {
     case R_GOLD: c = rgb565(0xc4, 0x90, 0x2e); break;
     case R_SPOT: c = rgb565(0x14, 0x10, 0x0c); break;
     default: c = rgb565(0x1a, 0x14, 0x10); break;
+  }
+  if (g_skin && !pupa && !dead && (r == R_BODY || r == R_ELY || r == R_HORN || r == R_LEG || r == R_SEAM)) {
+    static const uint16_t SKIN[4] = {0, rgb565(0xe0, 0xae, 0x2c), rgb565(0x2c, 0x64, 0xd8), rgb565(0xee, 0xea, 0xde)};
+    float k = r == R_ELY ? 1.0f : r == R_HORN ? 0.75f : r == R_SEAM ? 0.45f : 0.85f;
+    c = mix565(c, shade(SKIN[g_skin & 3], k), 0.8f);
   }
   if (pupa) {
     c = r == R_EYE ? rgb565(0xb0, 0x70, 0x38)

@@ -1,4 +1,5 @@
 #include "game.h"
+#include <stddef.h>
 #include <string.h>
 
 namespace bb {
@@ -13,6 +14,101 @@ static uint32_t xs(uint32_t &s) {
   s ^= s >> 17;
   s ^= s << 5;
   return s;
+}
+
+const char *const ITEM_NAME[IT_COUNT] = {"SUPER FOOD", "SPRING WATER", "VITAMIN", "SKIN PAINT", "TIME BOOST"};
+const char *const SKIN_NAME[SKIN_COUNT] = {"NATURAL", "GOLD", "SAPPHIRE", "PEARL"};
+
+bool worldLoad(World &w, uint32_t n) {
+  if (w.magic == SAVE_MAGIC && n == sizeof(World)) return true;
+  if (w.magic == SAVE_MAGIC_V3 && n == offsetof(World, ext)) {
+    memset((uint8_t *)&w + n, 0, sizeof(World) - n);
+    w.magic = SAVE_MAGIC;
+    return true;
+  }
+  return false;
+}
+
+bool zipToggle(World &w, int i, uint32_t now) {
+  Beetle &b = w.slot[i];
+  World::SlotExt &e = w.ext[i];
+  if (e.zip) {
+    // out of the box: the clocks that count from stageAt skip the boxed time
+    uint32_t away = now > e.zipAt ? now - e.zipAt : 0;
+    if (b.stage == PUPA || b.stage == ADULT) b.stageAt += away;
+    e.zip = 0;
+    return true;
+  }
+  if (b.stage != LARVA && b.stage != PUPA && b.stage != ADULT) return false;
+  e.zip = 1;
+  e.zipAt = now;
+  return true;
+}
+
+const char *useItem(World &w, int i, Item it, uint32_t now) {
+  Beetle &b = w.slot[i];
+  if (w.items[it] == 0) return nullptr;
+  if (b.stage == EMPTY || b.stage == DEAD) return nullptr;
+  if (zipped(w, i) && it != IT_SKIN) return nullptr;
+  const char *r = nullptr;
+  switch (it) {
+    case IT_FOOD:
+      if (b.stage == LARVA) {
+        b.foodLeft = 100;
+        b.gHp += 1;
+        b.gAtk += 1;
+        r = "FOOD FULL +HP +ATK";
+      } else if (b.stage == ADULT) {
+        b.hunger = 0;
+        b.tHunger = 0;
+        r = "NOT HUNGRY";
+      }
+      break;
+    case IT_WATER:
+      if (b.stage == LARVA) {
+        b.moist = 60;
+        b.tDry = b.tWet = 0;
+        r = "SOIL JUST RIGHT";
+      } else if (b.stage == ADULT) {
+        b.stamina = clampf(b.stamina + 1, 0, 3);
+        r = "STAMINA +1";
+      }
+      break;
+    case IT_VITA:
+      if (b.stage == LARVA) {
+        b.gHp += 1.5f;
+        b.gAtk += 1.5f;
+        b.gDef += 1.5f;
+        b.gSpd += 1.5f;
+        r = "ALL STATS UP";
+      } else if (b.stage == ADULT) {
+        b.hp = b.hp < 255 ? b.hp + 1 : 255;
+        b.atk = b.atk < 255 ? b.atk + 1 : 255;
+        b.def = b.def < 255 ? b.def + 1 : 255;
+        b.spd = b.spd < 255 ? b.spd + 1 : 255;
+        r = "ALL STATS +1";
+      }
+      break;
+    case IT_SKIN:
+      w.ext[i].skin = (uint8_t)((w.ext[i].skin + 1) % SKIN_COUNT);
+      r = SKIN_NAME[w.ext[i].skin];
+      break;
+    case IT_TIME:
+      if (b.stage == LARVA) {
+        b.growth = b.growth + 20 > 99.5f ? 99.5f : b.growth + 20;
+        r = "GROWTH +20%";
+      } else if (b.stage == PUPA) {
+        uint32_t cut = 2 * HOUR;
+        b.stageAt = b.stageAt > cut ? b.stageAt - cut : 0;
+        if (now - b.stageAt >= PUPA_TIME) b.stageAt = now - PUPA_TIME + MIN;  // hatches next minute
+        r = "HATCH 2H SOONER";
+      }
+      break;
+    default:
+      break;
+  }
+  if (r) w.items[it]--;
+  return r;
 }
 
 void worldInit(World &w, uint32_t now) {
@@ -124,7 +220,7 @@ float careQuality(const Beetle &b) { return b.careN > 0 ? b.careSum / b.careN : 
 int readyAdults(const World &w, uint8_t out[SLOTS]) {
   int n = 0;
   for (int i = 0; i < SLOTS; i++)
-    if (w.slot[i].stage == ADULT && w.slot[i].injury < 80) out[n++] = i;
+    if (w.slot[i].stage == ADULT && w.slot[i].injury < 80 && !zipped(w, i)) out[n++] = i;
   return n;
 }
 
@@ -157,7 +253,10 @@ void killBeetle(World &w, Beetle &b, Cause c, uint32_t now) {
 }
 
 void archiveDead(World &w, int i) {
-  if (w.slot[i].stage == DEAD) memset(&w.slot[i], 0, sizeof(Beetle));
+  if (w.slot[i].stage == DEAD) {
+    memset(&w.slot[i], 0, sizeof(Beetle));
+    memset(&w.ext[i], 0, sizeof(w.ext[i]));
+  }
 }
 
 static void becomeAdult(Beetle &b, uint32_t now, uint32_t &rng) {
@@ -222,7 +321,7 @@ static uint8_t stepMinute(World &w, Beetle &b, uint32_t now, uint32_t &rng) {
     if (eating) {
       float pref = (b.food == s.pref) ? 1.3f : 1.0f;
       b.growth += LARVA_GROW_PER_HOUR * f.grow * (goodMoist ? 1.0f : 0.5f) * H;
-      float k = pref * care * H;
+      float k = pref * care * H * LARVA_STAT_RATE;
       b.gHp += f.gHp * k;
       b.gAtk += f.gAtk * k;
       b.gDef += f.gDef * k;
@@ -290,9 +389,11 @@ uint8_t worldCatchUp(World &w, uint32_t now, uint32_t seed) {
   if (!rng) rng = 1;
   while (now - w.lastSim >= MIN) {
     w.lastSim += MIN;
-    for (int i = 0; i < SLOTS; i++) ev |= stepMinute(w, w.slot[i], w.lastSim, rng);
+    for (int i = 0; i < SLOTS; i++)
+      if (!zipped(w, i)) ev |= stepMinute(w, w.slot[i], w.lastSim, rng);  // boxed: time stands still
   }
-  for (int i = 0; i < SLOTS; i++) ev |= alertsFor(w.slot[i]);
+  for (int i = 0; i < SLOTS; i++)
+    if (!zipped(w, i)) ev |= alertsFor(w.slot[i]);
   return ev;
 }
 

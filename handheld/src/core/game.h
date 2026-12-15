@@ -12,7 +12,10 @@ enum Stage : uint8_t { EMPTY, LARVA, PUPA, ADULT, DEAD };
 // Timing (seconds). Tuned for a pocket pet you check a few times a day.
 constexpr uint32_t MIN = 60, HOUR = 3600, DAY = 86400;
 constexpr uint32_t PUPA_TIME = 6 * HOUR;        // pupa is short
-constexpr float LARVA_GROW_PER_HOUR = 100.0f / 48.0f;  // ~2 days as a larva on leaf soil
+constexpr float LARVA_GROW_PER_HOUR = 100.0f / 24.0f;  // ~1 day as a larva on leaf soil
+// Stats a larva earns per hour of good care (doubled when the larva stage was
+// halved, so a finished larva earns the same as before).
+constexpr float LARVA_STAT_RATE = 2.0f;
 
 struct Beetle {
   Stage stage;
@@ -53,7 +56,13 @@ struct BookEntry {
 
 constexpr int SLOTS = 4;
 constexpr int BOOK_MAX = 48;
-constexpr uint32_t SAVE_MAGIC = 0xBEE71E03;
+constexpr uint32_t SAVE_MAGIC = 0xBEE71E04;
+constexpr uint32_t SAVE_MAGIC_V3 = 0xBEE71E03;  // older saves without WorldExt
+
+// Items won in the mini game.
+enum Item : uint8_t { IT_FOOD, IT_WATER, IT_VITA, IT_SKIN, IT_TIME, IT_COUNT };
+constexpr int ITEM_MAX = 9;   // most of one item the bag holds
+constexpr int SKIN_COUNT = 4; // 0 = natural colours
 
 struct World {
   uint32_t magic;
@@ -63,7 +72,19 @@ struct World {
   uint16_t bookCount;
   Beetle slot[SLOTS];
   BookEntry book[BOOK_MAX];
+  // Added after version 3; old saves are loaded with these zeroed.
+  struct SlotExt {
+    uint8_t skin;      // colour skin, 0 = natural
+    uint8_t zip;       // 1 = in the ZIP box: time stops for this beetle
+    uint32_t zipAt;    // when it went into the box
+  } ext[SLOTS];
+  uint8_t items[IT_COUNT];
+  uint32_t prizeAt;    // last time the mini game gave prizes
 };
+
+// Checks a loaded save of n bytes. Upgrades an older save in place.
+// Returns false if it is not a save at all (start a new world then).
+bool worldLoad(World &w, uint32_t n);
 
 extern const char *const NAMES[];
 extern const int NAME_COUNT;
@@ -97,5 +118,17 @@ float careQuality(const Beetle &b);
 uint8_t alertsFor(const Beetle &b);
 void killBeetle(World &w, Beetle &b, Cause c, uint32_t now);
 void archiveDead(World &w, int slotIdx);
+
+// ZIP box: puts a beetle in (or takes it out of) a box where time stops.
+// Nothing grows, gets hungry or gets older while it is inside.
+// Returns false if this beetle can't go in (empty tank or dead).
+bool zipToggle(World &w, int slotIdx, uint32_t now);
+inline bool zipped(const World &w, int i) { return w.ext[i].zip != 0; }
+
+// Uses one item from the bag on a beetle. Returns a short result text, or
+// nullptr if it can't be used now (the item is kept).
+const char *useItem(World &w, int slotIdx, Item it, uint32_t now);
+extern const char *const ITEM_NAME[IT_COUNT];
+extern const char *const SKIN_NAME[SKIN_COUNT];
 
 }  // namespace bb

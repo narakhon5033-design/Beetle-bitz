@@ -1,3 +1,4 @@
+#include <stddef.h>
 // Desktop test build: runs the game logic without hardware, checks the main
 // rules, plays a linked battle between two virtual devices and saves
 // screenshots (PPM) of each screen.
@@ -401,6 +402,156 @@ static void screenshots() {
   g.savePPM(outDir + "00_species.ppm");
 }
 
+// ZIP box stops time; items from the bag work; an old save upgrades.
+static void testZipItems() {
+  World w;
+  uint32_t t = makeTime(2026, 12, 1, 8, 0);
+  worldInit(w, t);
+  startLarva(w.slot[0], 0, 0, t);
+  worldCatchUp(w, t + 2 * HOUR, 1);
+  t += 2 * HOUR;
+  Beetle before = w.slot[0];
+  CHECK(zipToggle(w, 0, t), "larva goes into the ZIP box");
+  t += 3 * DAY;  // three days away: unboxed it would have starved
+  uint8_t al = worldCatchUp(w, t, 1);
+  CHECK(w.slot[0].stage == LARVA && w.slot[0].growth == before.growth && w.slot[0].foodLeft == before.foodLeft,
+        "nothing changes in the box, stage=%d growth %.1f -> %.1f", w.slot[0].stage, before.growth, w.slot[0].growth);
+  CHECK(al == 0, "no alerts from a boxed beetle");
+  zipToggle(w, 0, t);
+  worldCatchUp(w, t + HOUR, 1);
+  CHECK(w.slot[0].growth > before.growth, "grows again after unzipping");
+  // larva stage takes about one day with good care
+  World w2;
+  uint32_t t2 = makeTime(2026, 12, 1, 8, 0);
+  worldInit(w2, t2);
+  startLarva(w2.slot[0], 0, 0, t2);
+  int hours = 0;
+  while (w2.slot[0].stage == LARVA && hours < 72) {
+    t2 += HOUR;
+    hours++;
+    worldCatchUp(w2, t2, 3);
+    careWell(w2, w2.slot[0]);
+  }
+  printf("larva stage: %d hours\n", hours);
+  CHECK(hours <= 30, "larva stage about a day, took %d h", hours);
+  // items
+  w.items[IT_TIME] = 1;
+  w.items[IT_VITA] = 1;
+  float g0 = w.slot[0].growth, a0 = w.slot[0].gAtk;
+  CHECK(useItem(w, 0, IT_TIME, t) != nullptr && w.slot[0].growth > g0 + 19, "time boost grows the larva");
+  CHECK(useItem(w, 0, IT_VITA, t) != nullptr && w.slot[0].gAtk > a0, "vitamin raises stats");
+  CHECK(useItem(w, 0, IT_VITA, t) == nullptr, "no item left: nothing happens");
+  // pupa time boost and zipped pupa keeps its hatch time
+  Beetle &b = w.slot[0];
+  b.stage = PUPA;
+  b.stageAt = t;
+  zipToggle(w, 0, t);
+  t += 10 * HOUR;
+  worldCatchUp(w, t, 1);
+  CHECK(b.stage == PUPA, "boxed pupa does not hatch");
+  zipToggle(w, 0, t);
+  CHECK(b.stageAt == t, "hatch clock skips the boxed time");
+  // old save upgrade
+  World old;
+  worldInit(old, t);
+  old.magic = SAVE_MAGIC_V3;
+  old.slot[1].stage = ADULT;
+  memset((uint8_t *)&old + offsetof(World, ext), 0x55, sizeof(World) - offsetof(World, ext));
+  CHECK(worldLoad(old, offsetof(World, ext)) && old.slot[1].stage == ADULT && old.items[0] == 0 && !old.ext[1].zip,
+        "old save keeps its beetles");
+  CHECK(!worldLoad(old, 10), "junk is not a save");
+}
+
+// ZIP box, kinshi bottle, growth bar, mini game and bag screens.
+static void screenshotsNew() {
+  uint32_t t = makeTime(2026, 12, 15, 20, 49);
+  World w;
+  worldInit(w, t);
+  startLarva(w.slot[0], 6, 2, t - 10 * HOUR);  // a stag larva in a kinshi bottle
+  feedLarva(w.slot[0], KINSHI);
+  w.slot[0].growth = 55;
+  startLarva(w.slot[1], 0, 4, t - 10 * HOUR);
+  w.slot[1].growth = 30;
+  w.slot[1].moist = 55;
+  HostPlatform p(9);
+  p.t = t;
+  App a(w, p);
+  uint32_t ms = 1000;
+  a.begin(ms);
+  w.active = 0;
+  const char *kn[3] = {"18_kinshi_full", "18_kinshi_half", "18_kinshi_low"};
+  const uint8_t kf[3] = {100, 50, 10};
+  for (int i = 0; i < 3; i++) { w.slot[0].foodLeft = kf[i]; shot(a, kn[i]); }
+  w.active = 1;
+  const char *fn[3] = {"19_food_full", "19_food_half", "19_food_low"};
+  for (int i = 0; i < 3; i++) { w.slot[1].foodLeft = kf[i]; shot(a, fn[i]); }
+  w.slot[1].foodLeft = 70;
+  // the larva digs to a new spot now and then
+  press(a, p, ms, 0, (int)(18000 / 33));
+  shot(a, "20_larva_digging");
+  // ZIP box
+  for (int i = 0; i <= M_ZIP; i++) press(a, p, ms, BTN_A);
+  shot(a, "21_menu_zip");
+  press(a, p, ms, BTN_B);
+  press(a, p, ms, 0, 80);
+  shot(a, "21_zip_box");
+  CHECK(zipped(w, 1), "menu ZIP boxes the larva");
+  press(a, p, ms, BTN_B);
+  press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);  // FEED while boxed
+  CHECK(a.scene == SC_HOME, "can't feed a boxed larva");
+  press(a, p, ms, 0, 80);
+  // mini game
+  for (int i = 0; i <= M_PLAY; i++) press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);
+  shot(a, "22_play");
+  CHECK(a.scene == SC_PLAY, "PLAY menu opens, scene=%d", a.scene);
+  press(a, p, ms, BTN_B);
+  CHECK(a.scene == SC_GAME, "game starts");
+  // play: always move under the lowest falling thing that is not an ant
+  bool shotTaken = false;
+  int frames = 0;
+  while (a.scene == SC_GAME && frames < 2000) {
+    uint8_t btn = (uint8_t)(frames % 9 == 0 ? (BTN_A << (frames / 9 % 3)) : 0);
+    a.update(ms, btn);
+    ms += 33;
+    frames++;
+    if (!shotTaken && frames == 300) {
+      shot(a, "23_game");
+      shotTaken = true;
+    }
+  }
+  CHECK(a.scene == SC_GAME_END, "game ends, scene=%d", a.scene);
+  shot(a, "24_game_end");
+  int total = 0;
+  for (int i = 0; i < IT_COUNT; i++) total += w.items[i];
+  printf("mini game: %d items won\n", total);
+  press(a, p, ms, 0, 30);
+  press(a, p, ms, BTN_B);
+  w.items[IT_TIME] = 2;
+  w.items[IT_SKIN] = 1;
+  for (int i = 0; i <= M_PLAY; i++) press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);
+  press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);
+  CHECK(a.scene == SC_BAG, "bag opens, scene=%d", a.scene);
+  shot(a, "25_bag");
+  // skins on an adult: natural, gold, sapphire, pearl
+  World w4;
+  uint32_t t4 = t;
+  threeAdults(w4, t4, 3, 0, 1);
+  App a4(w4, p);
+  a4.begin(ms);
+  w4.active = 1;
+  const char *sn[4] = {"26_skin_0", "26_skin_1", "26_skin_2", "26_skin_3"};
+  for (int i = 0; i < 4; i++) {
+    shot(a4, sn[i]);
+    w4.items[IT_SKIN] = 1;
+    CHECK(useItem(w4, 1, IT_SKIN, t4) != nullptr, "skin paint works on an adult");
+  }
+  CHECK(w4.ext[1].skin == 0, "four skins wrap round to natural");
+}
+
 // Records the hit animations of arena fights as numbered frames (for a GIF).
 static void recordFights(const char *dir) {
   static const uint8_t teams[2][3] = {{0, 1, 3}, {5, 2, 8}};
@@ -451,6 +602,8 @@ int main(int argc, char **argv) {
   testArenaBalance();
   testLinkBattle();
   screenshots();
+  testZipItems();
+  screenshotsNew();
   printf(fails ? "%d CHECK(S) FAILED\n" : "ALL CHECKS PASSED\n", fails);
   return fails ? 1 : 0;
 }
