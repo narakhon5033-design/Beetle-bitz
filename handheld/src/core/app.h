@@ -117,6 +117,14 @@ class App {
   char deaths[3][14];
   uint8_t deathN = 0;
 
+  // the grown beetle roaming its 3D tank (not saved)
+  enum : uint8_t { RM_IDLE, RM_WALK, RM_TAKEOFF, RM_FLY, RM_LAND };
+  float rmX = 0, rmZ = 0, ryaw = 0, rtx = 0, rtz = 0, rlift = 0;
+  uint8_t rmode = 0, roamWalks = 0;
+  uint32_t roamAt = 0, rmodeAt = 0, roamSeed = 1;
+  void roamStep();
+  void drawRoam(Gfx &g, const Beetle &b, bool box, uint16_t soilCol, uint16_t soilTop);
+
   // trade over the link: each side offers one thing, both say yes, then swap
   enum : uint8_t { TK_NONE, TK_ITEM, TK_SKILL, TK_BEETLE };
   struct Offer {

@@ -1255,6 +1255,42 @@ static void testTrade() {
   CHECK(A.scene == SC_HOME && B.scene == SC_HOME, "both home again A=%d B=%d", A.scene, B.scene);
 }
 
+// The grown beetle roams a 3D tank floor: walks, turns to every side, flies.
+static void testRoam() {
+  uint32_t t = makeTime(2026, 12, 18, 10, 0);
+  World w;
+  uint32_t tt = t;
+  threeAdults(w, tt, 3, 0, 0);
+  HostPlatform p(5);
+  p.t = tt;
+  App a(w, p);
+  uint32_t ms = 1000;
+  a.begin(ms);
+  char nm[40];
+  for (int i = 0; i < 300; i++) {  // 60 s, a frame every 200 ms
+    ms += 200;
+    a.update(ms, 0);
+    if (i % 6 == 0) {
+      snprintf(nm, sizeof(nm), "49_roam_%02d", i / 6);
+      shot(a, nm);
+    }
+  }
+  CHECK(a.scene == SC_HOME, "still home");
+  // every species from eight sides, and flying
+  static HostGfx g;
+  for (int sp = 0; sp < SPECIES_COUNT; sp++) {
+    g.fill(C_LEAF);
+    for (int k = 0; k < 8; k++) {
+      float yaw = -k * 3.14159f / 4;
+      drawBeetle3D(g, (uint8_t)sp, SPECIES[sp].mmMax, 40 + (k % 4) * 54, k < 4 ? 90 : 160, 0.9f, yaw, 0.42f, 0, -1, 0);
+    }
+    drawBeetle3D(g, (uint8_t)sp, SPECIES[sp].mmMax, CENTER, 225, 0.9f, -0.5f, 0.42f, 0, 0.8f, 10);
+    g.text(CENTER, 10, SPECIES[sp].name, C_INK, 1, MIDDLE);
+    snprintf(nm, sizeof(nm), "50_sides_%d", sp);
+    g.savePPM(outDir + nm + ".ppm");
+  }
+}
+
 // Home scenes unlock with story chapters; old saves still load.
 static void testScenes() {
   uint32_t t = makeTime(2026, 12, 18, 9, 0);
@@ -1420,6 +1456,7 @@ int main(int argc, char **argv) {
   testEggsDungeon();
   testStory();
   testScenes();
+  testRoam();
   testTrade();
   larvaScale();
   printf(fails ? "%d CHECK(S) FAILED\n" : "ALL CHECKS PASSED\n", fails);

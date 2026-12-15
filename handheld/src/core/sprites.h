@@ -24,6 +24,12 @@ void drawSide(Gfx &g, uint8_t species, uint8_t sizeMm, int tipX, int footY, int 
 // `lift` pixels. The front tip sits at tipX when not tilted.
 void drawSidePose(Gfx &g, uint8_t species, uint8_t sizeMm, int tipX, int footY, float zoom, int frame, bool faceLeft,
                   float tilt, int lift, SpriteState st = SPR_OK);
+// Any angle: the 3D model turned by yaw (0 = head to screen right, -pi/2 =
+// facing you, pi/2 = walking away) and seen from pitch radians above.
+// (cx, footY) is the middle of the body on the ground; lift raises it.
+// flap < 0 = walking, 0..1 = flying with that wing beat.
+void drawBeetle3D(Gfx &g, uint8_t species, uint8_t sizeMm, int cx, int footY, float zoom, float yaw, float pitch,
+                  int frame, float flap, int lift, SpriteState st = SPR_OK);
 float topScale(uint8_t species, uint8_t sizeMm);
 float sideScale(uint8_t species, uint8_t sizeMm);
 void larvaSprite(Px &px, SpriteState st, bool mold, int wiggle);

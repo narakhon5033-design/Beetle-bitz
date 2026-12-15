@@ -31,6 +31,9 @@ extern const SpeciesModel MODELS[SPECIES_COUNT];
 // Colour skin for the models drawn next (0 = natural). Set it before drawing a
 // beetle and set it back to 0 afterwards.
 void setSkin(uint8_t skin);
+// Flight for the models drawn next: 0 = wing covers shut, otherwise the
+// covers lift and the wings beat (flap 0..1 is the wing beat). Set back to 0.
+void setFlight(bool on, float flap);
 void buildModel(Model3D &m, uint8_t species, bool pupa, bool dead, int legPhase);
 
 }  // namespace bb

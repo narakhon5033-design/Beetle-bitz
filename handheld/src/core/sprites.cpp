@@ -17,7 +17,12 @@ void beetleSprite(Px &p, uint8_t species, bool pupa, SpriteState st, int legPhas
   p.outline(st == SPR_DEAD ? rgb565(0x18, 0x18, 0x18) : rgb565(0x0d, 0x08, 0x06));
 }
 
-static uint16_t sideBuf[SIDE_W * SIDE_H];
+// One big scratch buffer serves the side views and the any-angle 3D view
+// (never in use at the same time).
+static constexpr int A3_W = 144, A3_H = 112;
+static uint16_t a3Buf[A3_W * A3_H];
+static uint16_t *const sideBuf = a3Buf;
+static_assert(SIDE_W * SIDE_H <= A3_W * A3_H, "side view fits the shared buffer");
 
 
 // Side views, facing right, feet at y ~ 66. Each species is drawn from its
@@ -358,4 +363,25 @@ void drawBeetle(Gfx &g, const Beetle &b, int cx, int cy, int scale, int frame) {
   else blitTop(g, p, cx, cy + bob, scale, false);
 }
 
+}  // namespace bb
+
+namespace bb {
+
+void drawBeetle3D(Gfx &g, uint8_t species, uint8_t mm, int cx, int footY, float zoom, float yaw, float pitch,
+                  int frame, float flap, int lift, SpriteState st) {
+  float k = sideScale(species, mm) * zoom;  // first: measuring uses the same buffer
+  Px p(A3_W, A3_H, a3Buf);
+  const float OX = A3_W / 2, OY = 72;
+  p.xform(OX, OY, k);
+  Model3D::setAngle(yaw, pitch);
+  Model3D m(p, VIEW_ANGLE, OX, OY);
+  setFlight(flap >= 0, flap < 0 ? 0 : flap);
+  buildModel(m, species, st == SPR_PUPA, st == SPR_DEAD, frame);
+  setFlight(false, 0);
+  m.render();
+  p.outline(st == SPR_DEAD ? rgb565(0x18, 0x18, 0x18) : rgb565(0x0d, 0x08, 0x06));
+  // the ground point under the body middle: model (-8, 0, -6)
+  float fy = OY + 6 * cosf(pitch) * k;
+  p.blit(g, cx - (int)OX, footY - (int)(fy + 0.5f) - lift, 1);
+}
 }  // namespace bb

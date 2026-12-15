@@ -142,6 +142,12 @@ const SpeciesModel MODELS[SPECIES_COUNT] = {
 
 static uint8_t g_skin = 0;
 void setSkin(uint8_t skin) { g_skin = skin; }
+static bool g_fly = false;
+static float g_flap = 0;
+void setFlight(bool on, float flap) {
+  g_fly = on;
+  g_flap = flap;
+}
 
 static uint16_t roleColor(Role r, const Species &s, bool pupa, bool dead) {
   uint16_t c;
@@ -198,9 +204,30 @@ void buildModel(Model3D &m, uint8_t species, bool pupa, bool dead, int legPhase)
     if (md.shapes[i].role == R_LEG) ownLegs = true;
   if (!ownLegs)
     for (int i = 0; i < nl; i++) addShape(m, legs[i], s, pupa, dead, legPhase);
-  for (int i = 0; i < nb; i++) addShape(m, body[i], s, pupa, dead, legPhase);
+  bool fly = g_fly && !pupa && !dead;
+  for (int i = 0; i < nb; i++) {
+    if (fly && (body[i].role == R_ELY || body[i].role == R_SEAM)) continue;
+    addShape(m, body[i], s, pupa, dead, legPhase);
+  }
+  if (fly) {
+    // flying: the hind body, the two wing covers lifted up and out, and the
+    // thin see-through flight wings beating under them
+    float zb = md.stagBody ? 4 : 6;
+    m.blob({-15, 0, zb - 1}, {14, 7, md.stagBody ? 4.0f : 6.0f}, shade(s.body, 0.8f), true);
+    uint16_t wing = rgb565(0xe4, 0xe8, 0xee), vein = rgb565(0x9a, 0x86, 0x6c);
+    float up = -4 + g_flap * 16, out = 20 + (1 - g_flap) * 4;
+    for (int side = -1; side <= 1; side += 2) {
+      for (int k = 0; k < 6; k++) {  // a long wing as a fan of flat blobs
+        float u = k / 5.0f;
+        V3 c = {-12 - u * 10, side * (6 + u * out), zb + 4 + u * up};
+        m.blob(c, {8 - u * 3, 4.5f, 0.6f}, k == 5 ? vein : wing, false);
+      }
+      V3 e = {-10, side * 9.0f, zb + 9};  // a raised wing cover
+      m.blob(e, {13, 5, 3.5f}, roleColor(R_ELY, s, pupa, dead), true);
+    }
+  }
   for (int i = 0; i < md.count; i++) addShape(m, md.shapes[i], s, pupa, dead, legPhase);
-  if (species == 3 && !pupa) {
+  if (species == 3 && !pupa && !fly) {
     // Hercules: sparse black spots on the wing covers (placed on the surface)
     static const float sp[][3] = {{-24, 0.9f, 1.1f}, {-20, -0.6f, 1.3f}, {-16, 0.2f, 1.0f}, {-12, 1.1f, 1.2f},
                                   {-8, -0.9f, 1.0f}, {-6, 0.5f, 0.8f},   {-22, -1.2f, 0.9f}, {-10, -0.2f, 1.1f},

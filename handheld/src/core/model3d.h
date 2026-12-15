@@ -6,7 +6,7 @@
 
 namespace bb {
 
-enum View : uint8_t { VIEW_SIDE, VIEW_TOP, VIEW_FRONT };
+enum View : uint8_t { VIEW_SIDE, VIEW_TOP, VIEW_FRONT, VIEW_ANGLE };
 
 struct V3 {
   float x, y, z;  // x forward (to the head), y to the beetle's left, z up
@@ -19,12 +19,16 @@ class Model3D {
   void blob(V3 c, V3 r, uint16_t col, bool shine = true);
   void tube(const V3 *pts, int n, float r0, float r1, uint16_t col, bool mirror = false);
   void render();
+  // VIEW_ANGLE: the beetle turned by yaw (0 = head to screen right, -pi/2 =
+  // facing the viewer) and seen from pitch radians above, turning about the
+  // middle of its body (model x = -8).
+  static void setAngle(float yaw, float pitch);
 
  private:
   public:
   struct Item {
     float depth;
-    float sx, sy, rx, ry;
+    int16_t sx, sy, rx, ry;  // 1/16 pixel steps (saves RAM on the device)
     uint16_t col;
     bool shine;
   };

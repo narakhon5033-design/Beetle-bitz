@@ -161,6 +161,7 @@ void App::update(uint32_t now, uint8_t pressed) {
 
   switch (scene) {
     case SC_HOME:
+      if (b.stage == ADULT && !zipped(w, w.active)) roamStep();  // the beetle keeps roaming its tank
       if (b.stage == DEAD && menu < 0) {
         // at the grave: A+C clears it and picks a new larva; B still opens the menu
         if (chord) {
@@ -1491,6 +1492,8 @@ void App::onPacket(uint8_t type, uint8_t round, const uint8_t *data, uint8_t n) 
 }
 
 // ---------------------------------------------------------------- drawing
+static const int FLOOR_Y0 = 126;  // where the 3D tank floor meets the back wall
+
 // Time of day from the device clock: 0 = day, 1 = evening, 2 = night.
 // Every scenery sky is tinted by it.
 static uint8_t g_tod = 0;
@@ -2002,6 +2005,131 @@ void App::drawDisaster(Gfx &g, uint8_t dis) {
   g.text(116, 91, "B: FIX IT!", rgb565(0xff, 0xf0, 0xa0), 1, MIDDLE);
 }
 
+// ---- the grown beetle's 3D tank -----------------------------------------
+// The floor is a ground plane seen from a little above: world X -1..1 (left
+// to right), Z -0.6..0.6 (far to near). The beetle wanders, stops, turns to
+// any angle (the 3D model is seen from every side) and now and then flies.
+static const float ROAM_PITCH = 0.42f;
+static int floorY(float z) { return FLOOR_Y0 + 8 + (int)((z + 0.6f) / 1.2f * 60); }
+static int floorX(float x, float z) { return CENTER + (int)(x * (66 + (z + 0.6f) / 1.2f * 30)); }
+static float floorZoom(float z) { return 1.3f + (z + 0.6f) / 1.2f * 0.6f; }
+
+void App::roamStep() {
+  if (!roamAt) {
+    roamAt = ms;
+    roamSeed = ms * 2654435761u + 7;
+    rmX = 0, rmZ = 0, ryaw = -0.6f, rtx = 0.4f, rtz = 0.2f;
+    rmode = RM_IDLE;
+    rmodeAt = ms;
+  }
+  uint32_t dtm = ms - roamAt;
+  roamAt = ms;
+  if (dtm > 250) dtm = 250;
+  float dt = dtm / 1000.0f;
+  auto rnd = [&]() {
+    roamSeed = roamSeed * 1664525u + 1013904223u;
+    return (float)((roamSeed >> 8) & 0xffff) / 65535.0f;
+  };
+  auto newTarget = [&](float k) {
+    rtx = (rnd() * 2 - 1) * 0.8f * k;
+    rtz = (rnd() * 2 - 1) * 0.45f * k;
+  };
+  auto steer = [&](float speed, float turn) {
+    float dx = rtx - rmX, dz = rtz - rmZ;
+    float dist = sqrtf(dx * dx + dz * dz);
+    float want = atan2f(dz, dx);  // the heading on the floor: 0 = right, +pi/2 = towards you
+    float head = -ryaw;
+    float d = want - head;
+    while (d > 3.14159f) d -= 6.28318f;
+    while (d < -3.14159f) d += 6.28318f;
+    float tmax = turn * dt;
+    head += d > tmax ? tmax : d < -tmax ? -tmax : d;
+    ryaw = -head;
+    float go = (d < 0.6f && d > -0.6f) ? speed * dt : speed * dt * 0.2f;
+    rmX += cosf(head) * go;
+    rmZ += sinf(head) * go;
+    if (rmX < -0.85f) rmX = -0.85f;
+    if (rmX > 0.85f) rmX = 0.85f;
+    if (rmZ < -0.55f) rmZ = -0.55f;
+    if (rmZ > 0.5f) rmZ = 0.5f;
+    return dist;
+  };
+  uint32_t in = ms - rmodeAt;
+  switch (rmode) {
+    case RM_IDLE:
+      rlift = 0;
+      if (in > 2500 + (uint32_t)(rnd() * 400)) {
+        rmodeAt = ms;
+        if (++roamWalks >= 4) {  // every few strolls, a flight
+          roamWalks = 0;
+          rmode = RM_TAKEOFF;
+        } else {
+          newTarget(1);
+          rmode = RM_WALK;
+        }
+      }
+      break;
+    case RM_WALK:
+      if (steer(0.16f, 1.8f) < 0.04f || in > 12000) rmode = RM_IDLE, rmodeAt = ms;
+      break;
+    case RM_TAKEOFF:
+      rlift = 34.0f * (in > 1200 ? 1 : in / 1200.0f);
+      if (in > 1200) rmode = RM_FLY, rmodeAt = ms, newTarget(1);
+      break;
+    case RM_FLY:
+      rlift = 34 + 6 * sinf(ms / 400.0f);
+      if (steer(0.5f, 3.0f) < 0.1f) newTarget(1);
+      if (in > 7000) rmode = RM_LAND, rmodeAt = ms, rtx = rmX * 0.5f, rtz = rmZ * 0.5f;
+      break;
+    default:  // RM_LAND
+      steer(0.25f, 3.0f);
+      rlift = 34.0f * (in > 1500 ? 0 : 1 - in / 1500.0f);
+      if (in > 1500) rmode = RM_IDLE, rmodeAt = ms, rlift = 0;
+      break;
+  }
+}
+
+void App::drawRoam(Gfx &g, const Beetle &b, bool box, uint16_t soilCol, uint16_t soilTop) {
+  if (box && roamAt) roamAt = ms;  // time stands still in the ZIP box
+  // a fallen log along the back, a few leaves, a jelly cup at the front
+  const uint16_t bark = rgb565(0x7a, 0x4a, 0x26), barkHi = rgb565(0x9c, 0x66, 0x38);
+  int ly = floorY(-0.62f);
+  g.fillRect(50, ly - 10, 140, 12, bark);
+  g.fillRect(50, ly - 10, 140, 2, barkHi);
+  g.fillCircle(50, ly - 4, 6, bark);
+  g.fillCircle(190, ly - 4, 6, rgb565(0xb8, 0x86, 0x50));
+  g.fillCircle(190, ly - 4, 3, rgb565(0x9c, 0x6a, 0x3a));
+  static const float LEAF[4][2] = {{0.55f, -0.3f}, {-0.4f, 0.05f}, {0.2f, 0.45f}, {0.8f, 0.3f}};
+  for (auto &l : LEAF) {
+    int x = floorX(l[0], l[1]), y = floorY(l[1]);
+    float k = floorZoom(l[1]);
+    g.fillEllipse(x, y, (int)(6 * k), (int)(2 * k), rgb565(0xc8, 0x8a, 0x3a));
+    g.hline(x - (int)(5 * k), y, (int)(10 * k), rgb565(0x8e, 0x5a, 0x26));
+  }
+  const float CUP_X = -0.72f, CUP_Z = 0.38f;
+  auto cup = [&]() {
+    int x = floorX(CUP_X, CUP_Z), y = floorY(CUP_Z);
+    g.fillEllipse(x, y, 12, 4, shade(soilCol, 0.7f));
+    g.fillRect(x - 11, y - 14, 22, 14, rgb565(0xf4, 0xf0, 0xe6));
+    g.fillEllipse(x, y - 14, 11, 4, b.hunger > 60 ? rgb565(0x90, 0x70, 0x60) : rgb565(0xe8, 0x50, 0x40));
+  };
+  if (rmZ > CUP_Z) cup();
+  int x = floorX(rmX, rmZ), y = floorY(rmZ);
+  float zoom = floorZoom(rmZ);
+  float len = b.sizeMm * 62.0f / 172.0f * zoom;
+  int lift = (int)rlift;
+  if (lift > 0) {  // the shadow stays on the ground
+    float k = 1 - lift / 90.0f;
+    g.fillEllipse(x, y, (int)(len * 0.4f * k), (int)(len * 0.1f * k) + 1, shade(soilCol, 0.72f));
+  }
+  aura(g, x, y, (int)(len * 0.38f), elementOf(w, w.active), soilCol, soilCol, (int)(len * 0.08f), box ? 0 : ms);
+  bool flying = rmode == RM_TAKEOFF || rmode == RM_FLY || rmode == RM_LAND;
+  float flap = flying && !box ? 0.5f + 0.5f * sinf(ms / 22.0f) : -1;
+  int walkFrame = !box && rmode == RM_WALK ? (int)((ms / 200) & 1) : 0;
+  drawBeetle3D(g, b.species, b.sizeMm, x, y, zoom, ryaw, ROAM_PITCH, walkFrame, flap, lift);
+  if (rmZ <= CUP_Z) cup();
+}
+
 void App::drawHome(Gfx &g) {
   Beetle &b = cur();
   int frameN = (ms / 500) & 1;
@@ -2009,7 +2137,8 @@ void App::drawHome(Gfx &g) {
   frame(g, tod(C_LEAF));
   // Side view into the tank: soil cross-section below, air above.
   bool inSoil = b.stage == LARVA || b.stage == PUPA || b.stage == EGG;
-  int soilY = inSoil ? 104 : 172;
+  bool roam = b.stage == ADULT;  // a grown beetle roams a 3D tank floor
+  int soilY = inSoil ? 104 : roam ? FLOOR_Y0 : 172;
   if (w.homeBg && sceneOpen(w, w.homeBg)) drawHomeScene(g, w.homeBg % 6, soilY, zipped(w, w.active) ? 0 : ms);
   else nightSky(g, soilY, ms);
   // Soil colour shows the moisture in three steps: wet = dark, dry = light.
@@ -2027,7 +2156,9 @@ void App::drawHome(Gfx &g) {
   uint16_t soilTop = kinshi ? C_WHITE : SOIL_TOP[wet];
   for (int y = soilY; y < 240; y++) {
     int dx = (int)sqrtf((float)(119 * 119 - (y - CENTER) * (y - CENTER)));
-    g.hline(CENTER - dx, y, dx * 2, y < soilY + 3 ? soilTop : soilCol);
+    uint16_t c = y < soilY + 3 ? soilTop : soilCol;
+    if (roam && y >= soilY + 3) c = mix565(soilTop, soilCol, y - soilY > 50 ? 1.0f : (y - soilY) / 50.0f);  // far = hazy
+    g.hline(CENTER - dx, y, dx * 2, c);
   }
   auto inCircle = [](int x, int y, int r) { return (x - CENTER) * (x - CENTER) + (y - CENTER) * (y - CENTER) < r * r; };
   if (kinshi) {
@@ -2124,35 +2255,7 @@ void App::drawHome(Gfx &g) {
       drawSidePose(g, b.species, b.sizeMm ? b.sizeMm : 0, CENTER + 36, 176, 1.5f, 0, false, 0, 0, SPR_PUPA);
     }
   } else {
-    // adult: a log on the soil to walk on, a jelly cup to eat from
-    const uint16_t bark = rgb565(0x7a, 0x4a, 0x26), barkHi = rgb565(0x9c, 0x66, 0x38);
-    g.fillRect(36, 150, 168, 22, bark);
-    g.fillCircle(36, 161, 11, bark);
-    g.fillCircle(204, 161, 11, rgb565(0xb8, 0x86, 0x50));
-    g.fillCircle(204, 161, 6, rgb565(0x9c, 0x6a, 0x3a));
-    g.fillRect(36, 150, 168, 3, barkHi);
-    g.fillRect(60, 158, 20, 2, shade(bark, 0.7f));
-    g.fillRect(120, 164, 26, 2, shade(bark, 0.7f));
-    g.fillRect(168, 156, 14, 2, shade(bark, 0.7f));
-    g.fillRect(46, 178, 22, 12, rgb565(0xf4, 0xf0, 0xe6));  // jelly cup
-    g.fillRect(48, 176, 18, 4, b.hunger > 60 ? rgb565(0x90, 0x70, 0x60) : rgb565(0xe8, 0x50, 0x40));
-    bool dead = b.stage == DEAD;
-    // walk slowly back and forth along the log
-    float ph = dead || box ? 0.25f : (float)(ms % 16000) / 16000.0f;
-    float tri = ph < 0.5f ? ph * 2 : 2 - ph * 2;
-    bool left = ph >= 0.5f;
-    int span = 34;
-    int bx = CENTER - span + (int)(tri * span * 2);
-    int walkFrame = dead || box ? 0 : (int)((ms / 250) & 1);
-    // the tip leads the walk: place it ahead of the body centre
-    int tip = left ? bx - 40 : bx + 40;
-    if (!dead) {  // the element aura around the adult
-      float len = b.sizeMm * 62.0f / 172.0f * 1.6f;
-      int dir = left ? -1 : 1;
-      aura(g, tip - dir * (int)(len * 0.45f), 150, (int)(len * 0.5f), elementOf(w, w.active), barkHi, bark, 0,
-           box ? 0 : ms);
-    }
-    drawSidePose(g, b.species, b.sizeMm, tip, 150, 1.6f, walkFrame, left, 0, 0, dead ? SPR_DEAD : SPR_OK);
+    drawRoam(g, b, box, soilCol, soilTop);
   }
   if (w.ext2[w.active].dis && !box && b.stage != DEAD && b.stage != EMPTY && menu < 0) drawDisaster(g, w.ext2[w.active].dis);
   if (box) {
