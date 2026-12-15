@@ -75,7 +75,31 @@ struct DevicePlatform : Platform {
     timeval tv = {(time_t)t, 0};
     settimeofday(&tv, nullptr);
   }
-  void beep(uint16_t f, uint16_t ms) override { tone(PIN_BUZZER, f, ms); }
+  // Buzzer on LEDC channel 0 (timer 0): the duty sets the loudness, and
+  // loop() stops the note. Backlight on channel 2 (timer 1), PWM dimmed.
+  uint8_t vol = 3;
+  uint32_t beepEnd = 0;
+  void beep(uint16_t f, uint16_t ms) override {
+    static const uint16_t DUTY[4] = {0, 12, 80, 512};  // of 1023
+    if (!vol) return;
+    ledcSetup(0, f, 10);
+    ledcAttachPin(PIN_BUZZER, 0);
+    ledcWrite(0, DUTY[vol & 3]);
+    beepEnd = millis() + ms;
+  }
+  void beepTick() {
+    if (beepEnd && (int32_t)(millis() - beepEnd) >= 0) {
+      ledcWrite(0, 0);
+      beepEnd = 0;
+    }
+  }
+  void setVolume(uint8_t l) override { vol = l > 3 ? 3 : l; }
+  void setBrightness(uint8_t l) override {
+    static const uint8_t DUTY[6] = {0, 20, 50, 100, 170, 255};
+    ledcSetup(2, 5000, 8);
+    ledcAttachPin(PIN_TFT_BL, 2);
+    ledcWrite(2, DUTY[l > 5 ? 5 : l]);
+  }
   uint32_t random32() override { return esp_random(); }
   void save(const World &w) override { prefs.putBytes("world", &w, sizeof(World)); }
   int batteryPercent() override {
@@ -173,6 +197,9 @@ static void loadWorld() {
 static void goToSleep() {
   plat.linkEnd();
   plat.save(world);
+  ledcWrite(0, 0);
+  ledcDetachPin(PIN_TFT_BL);
+  pinMode(PIN_TFT_BL, OUTPUT);
   digitalWrite(PIN_TFT_BL, LOW);
   tft.sleep(true);
   uint64_t mask = 0;
@@ -209,9 +236,12 @@ void setup() {
       plat.save(world);
       goToSleep();
     }
-    for (int i = 0; i < 3; i++) {
-      tone(PIN_BUZZER, 2000, 80);
-      delay(160);
+    for (int i = 0; i < 3 && volumeLevel(world); i++) {
+      plat.setVolume((uint8_t)volumeLevel(world));
+      plat.beep(900, 80);
+      delay(80);
+      plat.beepTick();
+      delay(80);
     }
     app.notify(a);
   }
@@ -219,7 +249,7 @@ void setup() {
   app.begin(millis());
   app.draw(gfx);
   tft.push(frameBuf);
-  digitalWrite(PIN_TFT_BL, HIGH);
+  plat.setBrightness((uint8_t)brightLevel(world));
 }
 
 void loop() {
@@ -227,6 +257,7 @@ void loop() {
   uint32_t ms = millis();
   if (ms - lastFrame < 33) return;  // ~30 fps
   lastFrame = ms;
+  plat.beepTick();
   uint8_t pressed = readButtons();
   app.update(ms, pressed);
   app.draw(gfx);

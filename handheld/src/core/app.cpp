@@ -10,10 +10,10 @@ namespace bb {
 
 static const char *const MENU_NAME[M_COUNT] = {"STATUS", "FEED", "WATER", "CLEAN", "HEAL",
                                                "ZIP",    "PLAY", "BAG",   "SKILL", "TRAIN",
-                                               "STORY", "ARENA",  "DUNGEON", "LINK", "BOOK",  "TANK",  "SCENE", "CLOCK"};
+                                               "STORY", "ARENA",  "DUNGEON", "LINK", "BOOK",  "TANK",  "SCENE", "CLOCK", "SETUP"};
 static const Icon MENU_ICON[M_COUNT] = {IC_STATUS, IC_FEED, IC_WATER, IC_CLEAN, IC_HEAL,
                                         IC_ZIP,    IC_PLAY, IC_BAG,   IC_SKILL, IC_TRAIN,
-                                        IC_STORY, IC_ARENA,  IC_DUNGEON, IC_LINK, IC_BOOK,  IC_TANK,  IC_SCENE, IC_CLOCK};
+                                        IC_STORY, IC_ARENA,  IC_DUNGEON, IC_LINK, IC_BOOK,  IC_TANK,  IC_SCENE, IC_CLOCK, IC_SETUP};
 static const Icon ITEM_ICON[IT_COUNT] = {IC_IT_FOOD, IC_IT_WATER, IC_IT_VITA, IC_IT_SKIN, IC_IT_TIME};
 static const char *const ITEM_HELP[IT_COUNT] = {"FULL FOOD / NOT HUNGRY", "BEST SOIL / STAMINA +1",
                                                 "ALL STATS UP", "NEW COLOUR", "LARVA AND PUPA GROW FAST"};
@@ -86,10 +86,52 @@ static bool clockSet(uint32_t t) { return t > makeTime(2024, 1, 1, 0, 0); }
 void App::begin(uint32_t now) {
   ms = lastInput = sceneAt = now;
   simNow();
+  applySettings();
   if (!clockSet(p.now())) {
     go(SC_CLOCK);
     say("SET THE CLOCK", "FIRST", 2500);
+  } else if (!w.owner[0] && p.firstRun()) {
+    startOwner(false);
   }
+}
+
+void App::applySettings() {
+  p.setBrightness((uint8_t)brightLevel(w));
+  p.setVolume((uint8_t)volumeLevel(w));
+}
+
+// First the keeper's name (A-Z), then the birthday (day, month).
+void App::startOwner(bool fromSetup) {
+  ownerFromSetup = fromSetup;
+  go(SC_OWNER);
+  memset(ownerBuf, 0, sizeof(ownerBuf));
+  memcpy(ownerBuf, w.owner, 8);
+  ownerPos = (uint8_t)strlen(ownerBuf);
+  if (ownerPos > 7) ownerPos = 7;
+  ownerStep = 0;
+  bdD = w.bdDay ? w.bdDay : 1;
+  bdM = w.bdMonth ? w.bdMonth : 1;
+}
+
+// On the keeper's birthday (once a year): gifts into the bag and the party.
+bool App::birthdayCheck() {
+  uint32_t t = p.now();
+  if (!w.owner[0] || !w.bdDay || !clockSet(t)) return false;
+  int y, mo, d, h, mi;
+  dateOf(t, y, mo, d, h, mi);
+  if (d != w.bdDay || mo != w.bdMonth || w.bdYear == (uint16_t)y) return false;
+  w.bdYear = (uint16_t)y;
+  w.items[IT_FOOD] = (uint8_t)(w.items[IT_FOOD] + 3 > 99 ? 99 : w.items[IT_FOOD] + 3);
+  w.items[IT_VITA] = (uint8_t)(w.items[IT_VITA] + 1 > 99 ? 99 : w.items[IT_VITA] + 1);
+  w.items[IT_TIME] = (uint8_t)(w.items[IT_TIME] + 1 > 99 ? 99 : w.items[IT_TIME] + 1);
+  w.eggs = (uint8_t)(w.eggs + 1 > 99 ? 99 : w.eggs + 1);
+  addCoins(w, 300);
+  p.save(w);
+  go(SC_BIRTHDAY);
+  msgUntil = 0;  // the party fills the screen
+  tune = 0;
+  tuneAt = ms + 600;
+  return true;
 }
 
 void App::go(Scene s) {
@@ -123,6 +165,7 @@ bool App::idle(uint32_t now) const {
 }
 
 void App::tone(uint16_t freq, uint16_t dur) {
+  if (volumeLevel(w) == 0) return;  // sound off
   int f = freq * 45 / 100;  // deeper than the classic toy beep
   p.beep((uint16_t)(f < 120 ? 120 : f), dur);
 }
@@ -161,6 +204,7 @@ void App::update(uint32_t now, uint8_t pressed) {
 
   switch (scene) {
     case SC_HOME:
+      if (menu < 0 && birthdayCheck()) break;
       if (b.stage == ADULT && !zipped(w, w.active)) roamStep();  // the beetle keeps roaming its tank
       if (b.stage == DEAD && menu < 0) {
         // at the grave: A+C clears it and picks a new larva; B still opens the menu
@@ -488,6 +532,132 @@ void App::update(uint32_t now, uint8_t pressed) {
       break;
     }
 
+    case SC_SETUP:  // BRIGHT, SOUND, KEEPER, DELETE SAVE
+      if (pressed & BTN_A) sel = (sel + 1) % 4;
+      if (pressed & BTN_C) go(SC_HOME);
+      if (pressed & BTN_B) {
+        if (sel == 0) {
+          w.brightSet = (uint8_t)(brightLevel(w) % 5 + 1);
+          applySettings();
+          p.save(w);
+        } else if (sel == 1) {
+          w.volSet = (uint8_t)((volumeLevel(w) + 1) % 4 + 1);
+          applySettings();
+          p.save(w);
+          tone(1600, 120);  // hear the new loudness
+        } else if (sel == 2) {
+          startOwner(true);
+        } else {
+          go(SC_ERASE);
+        }
+      }
+      break;
+
+    case SC_ERASE:  // two steps, NO is the default both times
+      if (pressed & BTN_A) sel = !sel;
+      if (pressed & BTN_C) go(SC_SETUP), sel = 3;
+      if (pressed & BTN_B) {
+        if (!sel) {
+          go(SC_SETUP);
+          sel = 3;
+        } else if (page == 0) {
+          page = 1;
+          sel = 0;
+        } else {
+          uint32_t t = p.now();
+          uint8_t bs = w.brightSet, vs = w.volSet;
+          worldInit(w, t);
+          w.brightSet = bs, w.volSet = vs;  // the settings stay
+          p.save(w);
+          go(SC_HOME);
+          say("SAVE DELETED", "A NEW START", 2000);
+          if (p.firstRun()) startOwner(false);
+        }
+      }
+      break;
+
+    case SC_OWNER:
+      if (ownerStep == 0) {  // the name: A next letter, B keep it, C back
+        static const char LET[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        char &c = ownerBuf[ownerPos];
+        if (pressed & BTN_A) {
+          // letters, then END (shown as a tick) when there is a name already
+          if (!c) c = 'A';
+          else if (c == 'Z') c = ownerPos ? '.' : 'A';
+          else if (c == '.') c = 'A';
+          else c = LET[(c - 'A' + 1) % 26];
+        }
+        if (pressed & BTN_B) {
+          if (!c) c = 'A';
+          if (c == '.' || ownerPos == 7) {
+            if (c == '.') c = 0;
+            ownerStep = 1;
+          } else {
+            ownerPos++;
+          }
+        }
+        if (pressed & BTN_C) {
+          if (ownerPos > 0) {
+            ownerBuf[ownerPos] = 0;
+            ownerPos--;
+          } else if (ownerFromSetup) go(SC_SETUP), sel = 2;
+        }
+      } else {  // the birthday: A +1, B next, C back
+        static const uint8_t DAYS[12] = {31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+        if (pressed & BTN_A) {
+          if (ownerStep == 1) bdD = (uint8_t)(bdD % DAYS[(bdM + 11) % 12] + 1);
+          else {
+            bdM = (uint8_t)(bdM % 12 + 1);
+            if (bdD > DAYS[bdM - 1]) bdD = DAYS[bdM - 1];
+          }
+        }
+        if (pressed & BTN_C) {
+          if (ownerStep == 2) ownerStep = 1;
+          else {
+            ownerStep = 0;
+            if (ownerBuf[ownerPos] == 0 && ownerPos) ownerPos--;
+          }
+        }
+        if (pressed & BTN_B) {
+          if (ownerStep == 1) ownerStep = 2;
+          else {
+            memset(w.owner, 0, sizeof(w.owner));
+            memcpy(w.owner, ownerBuf, 8);
+            bool changed = w.bdDay != bdD || w.bdMonth != bdM;
+            w.bdDay = bdD;
+            w.bdMonth = bdM;
+            if (changed) w.bdYear = 0;
+            p.save(w);
+            bool back = ownerFromSetup;
+            go(back ? SC_SETUP : SC_HOME);
+            if (back) sel = 2;
+            snprintf(ownerBuf, sizeof(ownerBuf), "%s", w.owner);
+            say("HELLO", w.owner, 1800);
+          }
+        }
+      }
+      break;
+
+    case SC_BIRTHDAY: {
+      // Happy Birthday on the buzzer, again and again until a button
+      static const uint16_t NOTE[25] = {392, 392, 440, 392, 523, 494, 392, 392, 440, 392, 587, 523, 392,
+                                        392, 784, 659, 523, 494, 440, 698, 698, 659, 523, 587, 523};
+      static const uint8_t LEN[25] = {3, 1, 4, 4, 4, 8, 3, 1, 4, 4, 4, 8, 3, 1, 4, 4, 4, 4, 8, 3, 1, 4, 4, 4, 8};
+      if (pressed && ms - sceneAt > 400) {
+        go(SC_HOME);
+        say("GIFTS ARE", "IN YOUR BAG", 2000);
+        break;
+      }
+      if ((int32_t)(ms - tuneAt) >= 0) {
+        uint32_t d = LEN[tune] * 110;
+        tone((uint16_t)(NOTE[tune] * 2), (uint16_t)(d * 85 / 100));
+        tuneAt = ms + d;
+        tune++;
+        if (tune >= 25) tune = 0, tuneAt += 1200;  // a short rest, then again
+      }
+      break;
+    }
+
     case SC_SCENE:
       if (pressed & BTN_A) sel = (sel + 1) % 6;
       if (pressed & BTN_C) go(SC_HOME);
@@ -574,6 +744,7 @@ void App::update(uint32_t now, uint8_t pressed) {
           p.save(w);
           go(SC_HOME);
           say("CLOCK SET");
+          if (!w.owner[0] && p.firstRun()) startOwner(false);
         }
       }
       if (pressed & BTN_C) {
@@ -828,6 +999,9 @@ void App::doMenu(MenuItem m) {
       break;
     case M_CLOCK:
       go(SC_CLOCK);
+      break;
+    case M_SETUP:
+      go(SC_SETUP);
       break;
     default:
       break;
@@ -1808,6 +1982,10 @@ void App::draw(Gfx &g) {
       break;
     }
     case SC_TRADE: drawTrade(g); break;
+    case SC_SETUP: drawSetup(g); break;
+    case SC_OWNER: drawOwner(g); break;
+    case SC_ERASE: drawErase(g); break;
+    case SC_BIRTHDAY: drawBirthday(g); break;
     case SC_LINK_ROLE: {
       const char *items[2] = {"HOST", "JOIN"};
       drawChoice2(g, "LINK", IC_HOST, items[0], IC_JOIN, items[1], sel);
@@ -3373,6 +3551,134 @@ void App::drawTrade(Gfx &g) {
                     : theirAcc == 1 && theirAckVer == myVer ? "THEY SAID OK" : "BOTH MUST SAY OK";
   g.text(CENTER, 178, msg, !canTake(theirOff) && theirLocked ? C_RED : C_TEXT, 1, MIDDLE);
   g.text(CENTER, 200, "A:MOVE B:SELECT", C_DIM, 1, MIDDLE);
+}
+
+void App::drawSetup(Gfx &g) {
+  frame(g, C_BG);
+  drawIcon(g, IC_SETUP, CENTER - 40, 26, 1);
+  g.text(CENTER + 8, 20, "SETUP", C_GOLD, 2, MIDDLE);
+  static const char *const ROW[4] = {"BRIGHT", "SOUND", "KEEPER", "DELETE SAVE"};
+  char buf[24];
+  for (int i = 0; i < 4; i++) {
+    int y = 52 + i * 34;
+    bool s = sel == i;
+    if (s) g.roundRect(30, y - 2, 180, 28, 8, C_GOLD);
+    g.roundRect(32, y, 176, 24, 7, i == 3 ? rgb565(0x5a, 0x22, 0x22) : C_PANEL);
+    g.text(42, y + 8, ROW[i], s ? C_GOLD : C_TEXT, 1, LEFT);
+    if (i == 0 || i == 1) {  // level blocks
+      int n = i == 0 ? 5 : 3, v = i == 0 ? brightLevel(w) : volumeLevel(w);
+      for (int k = 0; k < n; k++)
+        g.roundRect(116 + k * (i == 0 ? 17 : 28), y + 6, i == 0 ? 13 : 24, 12, 3, k < v ? C_GOLD : C_BG);
+      if (i == 1 && v == 0) g.text(150, y + 8, "OFF", C_RED, 1, MIDDLE);
+    } else if (i == 2) {
+      if (w.bdDay) snprintf(buf, sizeof(buf), "%s %d/%d", w.owner, w.bdDay, w.bdMonth);
+      else snprintf(buf, sizeof(buf), "%s", w.owner);
+      g.text(200, y + 8, buf, C_TEXT, 1, RIGHT);
+    }
+  }
+  g.text(CENTER, 200, "A:MOVE B:CHANGE C:BACK", C_DIM, 1, MIDDLE);
+}
+
+void App::drawErase(Gfx &g) {
+  frame(g, rgb565(0x2a, 0x12, 0x12));
+  g.text(CENTER, 40, "DELETE SAVE", C_RED, 2, MIDDLE);
+  g.text(CENTER, 80, page ? "REALLY? NO UNDO!" : "ALL BEETLES, ITEMS,", C_TEXT, 1, MIDDLE);
+  g.text(CENTER, 96, page ? "EVERYTHING IS LOST" : "COINS AND STORY GO", C_TEXT, 1, MIDDLE);
+  const char *yn[2] = {"NO", "DELETE"};
+  for (int i = 0; i < 2; i++) {
+    int x = CENTER - 44 + i * 88;
+    if (sel == i) g.roundRect(x - 40, 128, 80, 28, 8, i ? C_RED : C_GOLD);
+    g.roundRect(x - 38, 130, 76, 24, 7, C_PANEL);
+    g.text(x, 138, yn[i], i ? C_RED : C_TEXT, 1, MIDDLE);
+  }
+  g.text(CENTER, 200, "A:SWITCH B:OK", C_DIM, 1, MIDDLE);
+}
+
+void App::drawOwner(Gfx &g) {
+  frame(g, C_LEAF);
+  g.text(CENTER, 30, ownerStep == 0 ? "YOUR NAME" : "YOUR BIRTHDAY", C_INK, 2, MIDDLE);
+  g.text(CENTER, 52, "BEETLE KEEPER", C_INK, 1, MIDDLE);
+  char buf[24];
+  if (ownerStep == 0) {
+    // eight letter boxes, the one being set blinks
+    for (int i = 0; i < 8; i++) {
+      int x = CENTER - 84 + i * 24;
+      bool cur = i == ownerPos;
+      g.roundRect(x - 10, 84, 20, 26, 4, cur ? C_GOLD : C_PANEL);
+      char c = ownerBuf[i];
+      if (c == '.') {  // END: a tick
+        g.line(x - 5, 97, x - 1, 102, 2, C_GREEN);
+        g.line(x - 1, 102, x + 6, 90, 2, C_GREEN);
+      } else if (c) {
+        buf[0] = c, buf[1] = 0;
+        g.text(x, 90, buf, cur ? C_BLACK : C_TEXT, 2, MIDDLE);
+      } else if (cur && (ms / 400) & 1) {
+        g.fillRect(x - 6, 104, 12, 2, C_BLACK);
+      }
+    }
+    g.text(CENTER, 134, "A:LETTER B:NEXT C:BACK", C_INK, 1, MIDDLE);
+    g.text(CENTER, 150, "THE TICK AFTER Z ENDS", C_INK, 1, MIDDLE);
+  } else {
+    static const char *const MON[12] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                                        "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+    g.text(CENTER, 72, ownerBuf, C_INK, 2, MIDDLE);
+    for (int i = 0; i < 2; i++) {
+      int x = CENTER - 40 + i * 80;
+      bool cur = ownerStep == i + 1;
+      g.text(x, 98, i ? "MONTH" : "DAY", C_INK, 1, MIDDLE);
+      g.roundRect(x - 32, 110, 64, 34, 8, cur ? C_GOLD : C_PANEL);
+      if (i) snprintf(buf, sizeof(buf), "%s", MON[(bdM + 11) % 12]);
+      else snprintf(buf, sizeof(buf), "%d", bdD);
+      g.text(x, 119, buf, cur ? C_BLACK : C_TEXT, 2, MIDDLE);
+    }
+    drawIcon(g, IC_CAKE, CENTER, 170, 1);
+    g.text(CENTER, 196, "A:+1 B:NEXT C:BACK", C_INK, 1, MIDDLE);
+  }
+}
+
+void App::drawBirthday(Gfx &g) {
+  frame(g, rgb565(0xff, 0xe4, 0xec));
+  // confetti falling
+  static const uint16_t CF[5] = {rgb565(0xff, 0x50, 0x70), rgb565(0x40, 0xa8, 0xff), rgb565(0xff, 0xc8, 0x30),
+                                 rgb565(0x50, 0xc8, 0x70), rgb565(0xb0, 0x70, 0xf0)};
+  for (int i = 0; i < 26; i++) {
+    int x = 20 + (i * 67) % 200 + (int)(4 * sinf(ms / 300.0f + i));
+    int y = (int)((ms / (18 + i % 5) + i * 41) % 240);
+    g.fillRect(x, y, 3, 4, CF[i % 5]);
+  }
+  maskRound(g, 0, SCREEN);
+  g.text(CENTER, 36, "HAPPY BIRTHDAY", rgb565(0xd8, 0x30, 0x60), 2, MIDDLE);
+  g.text(CENTER, 56, w.owner, C_INK, 2, MIDDLE);
+  // the cake: plate, two tiers, cream, berries and candles
+  const uint16_t cream = rgb565(0xff, 0xf8, 0xf0), pink = rgb565(0xff, 0x9c, 0xbc), sponge = rgb565(0xf0, 0xc8, 0x8c);
+  g.fillEllipse(CENTER, 168, 70, 10, rgb565(0xd8, 0xd8, 0xe0));
+  g.fillRect(CENTER - 56, 132, 112, 34, sponge);
+  g.fillEllipse(CENTER, 166, 56, 6, sponge);
+  g.fillRect(CENTER - 56, 132, 112, 8, pink);
+  for (int i = 0; i < 8; i++) g.fillCircle(CENTER - 49 + i * 14, 141, 4, pink);  // dripping cream
+  g.fillEllipse(CENTER, 132, 56, 7, cream);
+  g.fillRect(CENTER - 36, 104, 72, 28, sponge);
+  g.fillRect(CENTER - 36, 104, 72, 6, pink);
+  for (int i = 0; i < 6; i++) g.fillCircle(CENTER - 30 + i * 12, 111, 3, pink);
+  g.fillEllipse(CENTER, 104, 36, 5, cream);
+  for (int i = 0; i < 5; i++) g.fillCircle(CENTER - 44 + i * 22, 130, 4, rgb565(0xe0, 0x20, 0x40));  // berries
+  for (int i = 0; i < 3; i++) {  // candles with flickering flames
+    int x = CENTER - 20 + i * 20;
+    g.fillRect(x - 2, 84, 5, 20, i == 1 ? rgb565(0x60, 0xb0, 0xff) : rgb565(0xff, 0xd0, 0x50));
+    int f = (int)((ms / 90 + i * 3) % 3);
+    g.fillEllipse(x, 78 - f, 3, 6 + f, rgb565(0xff, 0x90, 0x20));
+    g.fillEllipse(x, 79, 1, 3, rgb565(0xff, 0xf0, 0xa0));
+  }
+  // the gifts that went into the bag
+  g.roundRect(CENTER - 80, 182, 160, 26, 8, C_PANEL);
+  drawIcon(g, IC_GIFT, CENTER - 64, 195, 1);
+  drawIcon(g, IC_IT_FOOD, CENTER - 40, 195, 1);
+  drawIcon(g, IC_IT_VITA, CENTER - 18, 195, 1);
+  drawIcon(g, IC_IT_TIME, CENTER + 4, 195, 1);
+  drawIcon(g, IC_EGG, CENTER + 26, 195, 1);
+  drawIcon(g, IC_COIN, CENTER + 48, 195, 1);
+  g.text(CENTER + 68, 191, "+", C_GOLD, 1, MIDDLE);
+  if ((ms / 600) & 1) g.text(CENTER, 218, "ANY BUTTON", C_INK, 1, MIDDLE);
 }
 
 void App::drawStory(Gfx &g) {

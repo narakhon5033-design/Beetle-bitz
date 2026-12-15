@@ -16,6 +16,7 @@ void *operator new(unsigned long, void *p) noexcept { return p; }
 extern "C" {
 WASM_IMPORT("js_now") double js_now();  // local time, seconds since 1970
 WASM_IMPORT("js_beep") void js_beep(int freq, int ms);
+WASM_IMPORT("js_settings") void js_settings(int bright, int vol);
 WASM_IMPORT("js_random") uint32_t js_random();
 WASM_IMPORT("js_save") void js_save(const void *p, int n);
 WASM_IMPORT("js_link_write") void js_link_write(const uint8_t *p, int n);
@@ -67,6 +68,9 @@ struct WebPlatform : Platform {
     if (linkOn) js_link_write(buf, n);
   }
   uint16_t shakeCount() override { return shakes; }
+  int br = 5, vo = 3;
+  void setBrightness(uint8_t l) override { br = l; js_settings(br, vo); }
+  void setVolume(uint8_t l) override { vo = l; js_settings(br, vo); }
 };
 
 static World world;

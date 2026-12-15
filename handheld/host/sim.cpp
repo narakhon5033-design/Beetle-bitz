@@ -43,6 +43,11 @@ struct Pipe {
 struct HostPlatform : Platform {
   uint16_t shakes = 0;
   uint16_t shakeCount() override { return shakes; }
+  bool askOwner = false;  // tests skip the first-run keeper screens unless asked
+  bool firstRun() override { return askOwner; }
+  uint8_t bright = 0, vol = 0;
+  void setBrightness(uint8_t l) override { bright = l; }
+  void setVolume(uint8_t l) override { vol = l; }
 
   uint32_t t = makeTime(2026, 12, 15, 20, 0);
   uint32_t seed;
@@ -1291,6 +1296,76 @@ static void testRoam() {
   }
 }
 
+// Settings, the keeper's name and birthday, and the birthday party.
+static void testKeeper() {
+  uint32_t t = makeTime(2026, 12, 18, 9, 0);
+  World w;
+  worldInit(w, t);
+  HostPlatform p(9);
+  p.t = t;
+  p.askOwner = true;
+  App a(w, p);
+  uint32_t ms = 1000;
+  a.begin(ms);
+  CHECK(a.scene == SC_OWNER, "a new game asks the keeper's name, scene=%d", a.scene);
+  auto letter = [&](char c) {
+    for (int i = 0; i <= c - 'A'; i++) press(a, p, ms, BTN_A);
+    press(a, p, ms, BTN_B);
+  };
+  letter('K');
+  letter('H');
+  letter('I');
+  letter('N');
+  shot(a, "51_keeper_name");
+  for (int i = 0; i < 27; i++) press(a, p, ms, BTN_A);  // past Z to the tick: done
+  press(a, p, ms, BTN_B);
+  for (int i = 0; i < 17; i++) press(a, p, ms, BTN_A);  // day 18
+  press(a, p, ms, BTN_B);
+  for (int i = 0; i < 11; i++) press(a, p, ms, BTN_A);  // December
+  shot(a, "51_keeper_birthday");
+  int coins = w.coins, eggs = w.eggs;
+  press(a, p, ms, BTN_B);
+  CHECK(!strcmp(w.owner, "KHIN") && w.bdDay == 18 && w.bdMonth == 12, "keeper %s %d/%d", w.owner, w.bdDay, w.bdMonth);
+  press(a, p, ms, 0, 3);
+  CHECK(a.scene == SC_BIRTHDAY, "today is the keeper's birthday, scene=%d", a.scene);
+  CHECK(w.coins == coins + 300 && w.eggs == eggs + 1 && w.items[IT_TIME] >= 1, "birthday gifts in the bag %d %d %d %d %d", w.coins, coins, w.eggs, eggs, w.bdYear);
+  press(a, p, ms, 0, 40);
+  CHECK(a.scene == SC_BIRTHDAY, "the song plays on until a button");
+  shot(a, "52_birthday");
+  press(a, p, ms, BTN_B);
+  press(a, p, ms, 0, 3);
+  CHECK(a.scene == SC_HOME && w.bdYear == 2026, "only once this year, scene=%d", a.scene);
+  // the setup menu
+  press(a, p, ms, BTN_A, 1);
+  press(a, p, ms, 0, 70);  // let the message go
+  press(a, p, ms, BTN_A);
+  for (int i = 0; i < M_SETUP; i++) press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);
+  CHECK(a.scene == SC_SETUP, "setup opens, scene=%d", a.scene);
+  press(a, p, ms, BTN_B);  // brightness 5 -> 1
+  CHECK(brightLevel(w) == 1 && p.bright == 1, "dimmer screen");
+  press(a, p, ms, BTN_B);
+  press(a, p, ms, BTN_B);  // 3
+  press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);  // sound 3 -> 0 (off)
+  CHECK(volumeLevel(w) == 0 && p.vol == 0, "sound off");
+  press(a, p, ms, BTN_B);
+  press(a, p, ms, BTN_B);  // 2
+  shot(a, "53_setup");
+  press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);  // DELETE SAVE
+  press(a, p, ms, BTN_B);  // NO
+  CHECK(a.scene == SC_SETUP && w.owner[0], "NO keeps the save");
+  press(a, p, ms, BTN_B);
+  press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);  // DELETE
+  shot(a, "53_delete_really");
+  press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);  // DELETE again
+  CHECK(!w.owner[0] && a.scene == SC_OWNER && volumeLevel(w) == 2, "save deleted, settings kept, a new keeper");
+}
+
 // Home scenes unlock with story chapters; old saves still load.
 static void testScenes() {
   uint32_t t = makeTime(2026, 12, 18, 9, 0);
@@ -1457,6 +1532,7 @@ int main(int argc, char **argv) {
   testStory();
   testScenes();
   testRoam();
+  testKeeper();
   testTrade();
   larvaScale();
   printf(fails ? "%d CHECK(S) FAILED\n" : "ALL CHECKS PASSED\n", fails);

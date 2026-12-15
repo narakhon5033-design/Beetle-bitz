@@ -58,7 +58,8 @@ struct BookEntry {
 
 constexpr int SLOTS = 4;
 constexpr int BOOK_MAX = 48;
-constexpr uint32_t SAVE_MAGIC = 0xBEE71E0A;
+constexpr uint32_t SAVE_MAGIC = 0xBEE71E0B;
+constexpr uint32_t SAVE_MAGIC_V10 = 0xBEE71E0A;  // before settings and the keeper's birthday
 constexpr uint32_t SAVE_MAGIC_V9 = 0xBEE71E09;  // before home scenes
 constexpr uint32_t SAVE_MAGIC_V8 = 0xBEE71E08;  // before levels and story replays
 constexpr uint32_t SAVE_MAGIC_V7 = 0xBEE71E07;  // before story mode and ranks
@@ -143,7 +144,15 @@ struct World {
   uint8_t replays[50];     // replays of a cleared story stage that day
   // Added in version 10.
   uint8_t homeBg;          // home scenery: 0 plain, 1..5 the story chapters
+  // Added in version 11: settings and the keeper (the player).
+  char owner[9];           // keeper's name, A-Z, empty = not asked yet
+  uint8_t bdDay, bdMonth;  // keeper's birthday (0 = not set)
+  uint8_t brightSet;       // screen brightness: 0 = full (5), else 1..5
+  uint8_t volSet;          // sound: 0 = loud (3), else 1..4 = level 0..3
+  uint16_t bdYear;         // year the last birthday gifts were given
 };
+inline int brightLevel(const World &w) { return w.brightSet ? w.brightSet : 5; }
+inline int volumeLevel(const World &w) { return w.volSet ? w.volSet - 1 : 3; }
 // Home scenery c (1..5) opens once story mode reaches that chapter.
 inline bool sceneOpen(const World &w, int c) { return c == 0 || w.storyDone >= (c - 1) * 10; }
 

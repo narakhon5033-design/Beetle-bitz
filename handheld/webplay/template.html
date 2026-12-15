@@ -52,6 +52,7 @@ const WASM_B64 = "__WASM__";
   const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
                   set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
   let offset = Number(store.get(KEY + '-ff') || 0);
+  let vol = 3;
   let audio = null, soundOn = store.get(KEY + '-snd') !== '0';
   const chan = 'BroadcastChannel' in self ? new BroadcastChannel('beetle-bitz-link') : null;
   const env = {
@@ -61,9 +62,14 @@ const WASM_B64 = "__WASM__";
       try {
         audio = audio || new (window.AudioContext || window.webkitAudioContext)();
         const o = audio.createOscillator(), g = audio.createGain();
-        o.type = 'square'; o.frequency.value = f; g.gain.value = 0.04;
+        o.type = 'square'; o.frequency.value = f; g.gain.value = [0, 0.012, 0.025, 0.04][vol];
         o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + ms / 1000);
       } catch (e) {}
+    },
+    js_settings: (b, v) => {
+      vol = Math.max(0, Math.min(3, v));
+      const c = document.getElementById('lcd');
+      if (c) c.style.filter = 'brightness(' + [0.3, 0.45, 0.6, 0.75, 0.88, 1][Math.max(0, Math.min(5, b))] + ')';
     },
     js_random: () => (Math.random() * 4294967296) >>> 0,
     js_save: (p, n) => {

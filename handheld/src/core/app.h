@@ -14,11 +14,12 @@ namespace bb {
 enum Scene : uint8_t {
   SC_HOME, SC_STATUS, SC_FOOD, SC_TRAIN_PICK, SC_TRAIN, SC_TRAIN_DONE, SC_ARENA,
   SC_LINK_ROLE, SC_LINK_WAIT, SC_BATTLE, SC_BATTLE_END, SC_BOOK, SC_TANK, SC_NEW,
-  SC_CLOCK, SC_CONFIRM, SC_PLAY, SC_GAME, SC_GAME_END, SC_BAG, SC_SKILLS, SC_DUNGEON, SC_LOOT, SC_STORY, SC_SCENE, SC_LINK_MODE, SC_TRADE
+  SC_CLOCK, SC_CONFIRM, SC_PLAY, SC_GAME, SC_GAME_END, SC_BAG, SC_SKILLS, SC_DUNGEON, SC_LOOT, SC_STORY, SC_SCENE, SC_LINK_MODE, SC_TRADE,
+  SC_SETUP, SC_OWNER, SC_ERASE, SC_BIRTHDAY
 };
 
 enum MenuItem : uint8_t {
-  M_STATUS, M_FEED, M_WATER, M_CLEAN, M_HEAL, M_ZIP, M_PLAY, M_BAG, M_SKILL, M_TRAIN, M_STORY, M_ARENA, M_DUNGEON, M_LINK, M_BOOK, M_TANK, M_SCENE, M_CLOCK, M_COUNT
+  M_STATUS, M_FEED, M_WATER, M_CLEAN, M_HEAL, M_ZIP, M_PLAY, M_BAG, M_SKILL, M_TRAIN, M_STORY, M_ARENA, M_DUNGEON, M_LINK, M_BOOK, M_TANK, M_SCENE, M_CLOCK, M_SETUP, M_COUNT
 };
 
 class App {
@@ -116,6 +117,20 @@ class App {
   int8_t resultText = 0;  // 0 none, 1 win, 2 lose, 3 link lost
   char deaths[3][14];
   uint8_t deathN = 0;
+
+  // settings, the keeper's name and birthday, the birthday party
+  char ownerBuf[9];
+  uint8_t ownerPos = 0, ownerStep = 0, bdD = 1, bdM = 1;
+  bool ownerFromSetup = false;
+  uint8_t tune = 0;          // note playing in the birthday song
+  uint32_t tuneAt = 0;
+  void startOwner(bool fromSetup);
+  void applySettings();
+  bool birthdayCheck();
+  void drawSetup(Gfx &g);
+  void drawOwner(Gfx &g);
+  void drawErase(Gfx &g);
+  void drawBirthday(Gfx &g);
 
   // the grown beetle roaming its 3D tank (not saved)
   enum : uint8_t { RM_IDLE, RM_WALK, RM_TAKEOFF, RM_FLY, RM_LAND };

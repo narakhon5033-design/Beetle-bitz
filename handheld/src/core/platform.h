@@ -30,6 +30,11 @@ class Platform {
   // Running count of pulses from the shake (vibration) switch. Devices
   // without one return 0, and the A button charges power instead.
   virtual uint16_t shakeCount() { return 0; }
+  // Settings: backlight 1..5 (5 = full) and buzzer loudness 0..3 (0 = off).
+  virtual void setBrightness(uint8_t level) { (void)level; }
+  virtual void setVolume(uint8_t level) { (void)level; }
+  // False skips the first-run keeper name / birthday screens (tests).
+  virtual bool firstRun() { return true; }
 };
 
 }  // namespace bb
