@@ -22,7 +22,7 @@ const FoodInfo FOODS[FOOD_COUNT] = {
 //   Saw stag 85, Thai kwang (Xylotrupes) 75.
 const Species SPECIES[SPECIES_COUNT] = {
     {"JAPAN RHINO", "ด้วงกว่างญี่ปุ่น", true, WOOD, 100, 24, 22, 20, SOIL, 7, 40, 88,
-     HEX(0x6e2e17), HEX(0x7b3a1d), HEX(0x5a2412), SH_FORK, FX_DEFDOWN, "FORK LIFT"},
+     HEX(0x5c1a10), HEX(0x8e2416), HEX(0x4a140b), SH_FORK, FX_DEFDOWN, "FORK LIFT"},
     {"THAI KWANG", "ด้วงกว่างโซ้งไทย", true, FIRE, 95, 27, 20, 23, SOIL, 6, 35, 75,
      HEX(0x121213), HEX(0x1d1d20), HEX(0x121213), SH_TWIN, FX_DOUBLE, "TWIN HORN"},
     {"CAUCASUS", "ด้วงกว่างสามเขาคอเคซัส", true, METAL, 105, 31, 20, 17, SOIL, 6, 60, 130,
