@@ -89,8 +89,8 @@ void App::say(const char *a, const char *b, uint32_t dur) {
 void App::simNow() {
   uint8_t ev = worldCatchUp(w, p.now(), p.random32());
   alerts = ev;
-  if (ev & AL_DIED) p.beep(330, 400);
-  else if (ev & AL_EVOLVE) p.beep(1760, 200);
+  if (ev & AL_DIED) tone(330, 400);
+  else if (ev & AL_EVOLVE) tone(1760, 200);
 }
 
 void App::notify(uint8_t a) {
@@ -103,12 +103,23 @@ bool App::idle(uint32_t now) const {
   return now - lastInput > 30000;
 }
 
+void App::tone(uint16_t freq, uint16_t dur) {
+  int f = freq * 45 / 100;  // deeper than the classic toy beep
+  p.beep((uint16_t)(f < 120 ? 120 : f), dur);
+}
+
 void App::update(uint32_t now, uint8_t pressed) {
   ms = now;
   if (pressed) {
     lastInput = ms;
-    p.beep(2400, 12);
+    // key click: each button has its own pitch
+    tone(pressed & BTN_B ? 1600 : pressed & BTN_A ? 1200 : 900, 35);
+    if (pressed & BTN_A) aAt = ms;
+    if (pressed & BTN_C) cAt = ms;
   }
+  // A and C pressed together (within a moment of each other)
+  bool chord = (pressed & (BTN_A | BTN_C)) && aAt && cAt &&
+               (aAt > cAt ? aAt - cAt : cAt - aAt) < 350;
   if (ms - lastSim > 5000) {  // keep the world ticking while the screen is on
     lastSim = ms;
     simNow();
@@ -121,16 +132,26 @@ void App::update(uint32_t now, uint8_t pressed) {
 
   switch (scene) {
     case SC_HOME:
+      if (b.stage == DEAD && menu < 0) {
+        // at the grave: A+C clears it and picks a new larva; B still opens the menu
+        if (chord) {
+          aAt = cAt = 0;
+          archiveDead(w, w.active);
+          p.save(w);
+          tone(700, 120);
+          go(SC_NEW);
+        } else if (pressed & BTN_B) {
+          menu = 0;
+        }
+        break;
+      }
       if (pressed & BTN_A) menu = (menu + 1) % M_COUNT;
       if (pressed & BTN_B) {
         if (menu < 0 && cur().stage == EMPTY) go(SC_NEW);  // empty tank: B picks a larva
         else if (menu < 0) menu = 0;
         else doMenu((MenuItem)menu);
       }
-      if (pressed & BTN_C) {
-        if (menu >= 0) menu = -1;
-        else w.active = (w.active + 1) % SLOTS;  // quick switch between tanks
-      }
+      if ((pressed & BTN_C) && menu >= 0) menu = -1;  // C cancels
       break;
 
     case SC_STATUS:
@@ -146,7 +167,7 @@ void App::update(uint32_t now, uint8_t pressed) {
         p.save(w);
         go(SC_HOME);
         say("FED", FOODS[FOOD_MENU[sel]].name);
-        p.beep(1500, 60);
+        tone(1500, 60);
       }
       break;
 
@@ -168,9 +189,9 @@ void App::update(uint32_t now, uint8_t pressed) {
         trainLastHit = fabsf(trainPos - trainZone) <= trainZoneW / 2;
         if (trainLastHit) {
           trainHits++;
-          p.beep(1800, 50);
+          tone(1800, 50);
         } else {
-          p.beep(300, 80);
+          tone(300, 80);
         }
         trainFlashUntil = ms + 500;
         trainRound++;
@@ -262,13 +283,13 @@ void App::update(uint32_t now, uint8_t pressed) {
 
     case SC_NEW:
       if (pressed & BTN_A) sel = (sel + 1) % SPECIES_COUNT;
-      if (pressed & BTN_C) go(SC_TANK);
+      if (pressed & BTN_C) go(SC_HOME);
       if (pressed & BTN_B) {
         startLarva(cur(), sel, p.random32() % NAME_COUNT, p.now());
         p.save(w);
         go(SC_HOME);
         say("NEW LARVA!", NAMES[cur().nameIdx]);
-        p.beep(1760, 120);
+        tone(1760, 120);
       }
       break;
 
@@ -337,7 +358,7 @@ void App::doMenu(MenuItem m) {
         feedJelly(b);
         p.save(w);
         say("JELLY! YUM", "");
-        p.beep(1500, 60);
+        tone(1500, 60);
       } else say("CAN'T EAT NOW");
       break;
     case M_WATER:
@@ -444,7 +465,7 @@ void App::updateBattle(uint8_t pressed) {
     int v = (uint16_t)(p.shakeCount() - shakeBase) * SHAKE_PER_PULSE + taps * TAP_POWER;
     uint8_t before = power[mySide];
     power[mySide] = v > 100 ? 100 : (uint8_t)v;
-    if (power[mySide] / 25 != before / 25) p.beep(600 + power[mySide] * 8, 25);
+    if (power[mySide] / 25 != before / 25) tone(600 + power[mySide] * 8, 25);
     // B skips ahead; otherwise the charge ends on its own
     if ((pressed & BTN_B) || ms - chargeAt >= CHARGE_MS) {
       charge = false;
@@ -460,7 +481,7 @@ void App::updateBattle(uint8_t pressed) {
       Symbol s = reel[((int)(reelPos + 0.5f)) % REEL];
       pick[mySide] = s;
       havePick[mySide] = true;
-      p.beep(1200, 40);
+      tone(1200, 40);
       if (!linked) {
         // CPU stops its own reel at a random cell
         Symbol cr[REEL];
@@ -503,7 +524,7 @@ void App::updateBattle(uint8_t pressed) {
     evAt = ms;
     if (evShown < bt.evN) {
       const HitEvent &e = bt.ev[evShown];
-      if (e.dmg > 0) p.beep(e.side == mySide ? 900 : 500, 40);
+      if (e.dmg > 0) tone(e.side == mySide ? 900 : 500, 40);
       evShown++;
     } else {
       if (bt.winner >= 0) finishBattle();
@@ -541,7 +562,7 @@ void App::finishBattle() {
   if (!linked && !practice && won && league == w.league && w.league < 5) w.league++;
   if (linked) p.linkEnd();
   p.save(w);
-  p.beep(won ? 1760 : 220, won ? 300 : 500);
+  tone(won ? 1760 : 220, won ? 300 : 500);
   go(SC_BATTLE_END);
 }
 
@@ -807,6 +828,35 @@ void App::draw(Gfx &g) {
   if (msgUntil > ms) panel(g, msg[0], msg[1]);
 }
 
+// A small grave: soil mound, headstone with the beetle's name, a flower,
+// and the A+C hint to start again.
+static void drawGrave(Gfx &g, const Beetle &b, int frameN) {
+  const uint16_t stone = rgb565(0x9a, 0x9e, 0xa4), stoneHi = rgb565(0xc4, 0xc8, 0xcc),
+                 stoneLo = rgb565(0x6a, 0x6e, 0x74), mound = rgb565(0x7a, 0x52, 0x2e);
+  g.fillEllipse(CENTER, 174, 58, 12, mound);
+  g.roundRect(CENTER - 30, 92, 60, 82, 26, stoneLo);
+  g.roundRect(CENTER - 28, 92, 54, 80, 24, stone);
+  g.fillRect(CENTER - 22, 100, 6, 60, stoneHi);
+  g.text(CENTER, 112, "RIP", C_INK, 2, MIDDLE);
+  g.text(CENTER, 140, NAMES[b.nameIdx], C_INK, 1, MIDDLE);
+  // flower
+  g.fillRect(CENTER + 44, 152, 2, 18, rgb565(0x3e, 0x86, 0x30));
+  uint16_t petal = rgb565(0xf0, 0xd0, 0xe0);
+  g.fillCircle(CENTER + 41, 150, 3, petal);
+  g.fillCircle(CENTER + 49, 150, 3, petal);
+  g.fillCircle(CENTER + 45, 146, 3, petal);
+  g.fillCircle(CENTER + 45, 154, 3, petal);
+  g.fillCircle(CENTER + 45, 150, 2, C_GOLD);
+  // hint: A + C together
+  int y = 200;
+  uint16_t k = frameN ? C_INK : shade(C_INK, 1.6f);
+  g.fillCircle(CENTER - 26, y, 11, rgb565(0xdc, 0xd2, 0xbc));
+  g.text(CENTER - 26, y - 5, "A", C_INK, 2, MIDDLE);
+  g.text(CENTER, y - 5, "+", k, 2, MIDDLE);
+  g.fillCircle(CENTER + 26, y, 11, rgb565(0xdc, 0xd2, 0xbc));
+  g.text(CENTER + 26, y - 5, "C", C_INK, 2, MIDDLE);
+}
+
 void App::drawHome(Gfx &g) {
   Beetle &b = cur();
   int frameN = (ms / 500) & 1;
@@ -836,6 +886,8 @@ void App::drawHome(Gfx &g) {
     drawBeetle(g, tmp, CENTER - 24, 150, 1, frameN);
     g.fillCircle(CENTER + 26, 136, 13, frameN ? C_GOLD : shade(C_GOLD, 0.8f));
     g.text(CENTER + 26, 131, "B", C_INK, 2, MIDDLE);
+  } else if (b.stage == DEAD) {
+    drawGrave(g, b, frameN);
   } else if (inSoil) {
     // the larva or pupa lies in its own chamber in the soil
     uint16_t cell = shade(C_SOIL, 0.6f);
@@ -899,12 +951,7 @@ void App::drawHome(Gfx &g) {
   if (a & AL_DIRTY) al[an++] = IC_CLEAN;
   if (a & AL_SICK) al[an++] = IC_STATUS;
   if (a & AL_HUNGRY) al[an++] = IC_FEED;
-  if (b.stage == DEAD) {
-    if (menu < 0) {
-      g.roundRect(CENTER - 26, 192, 52, 16, 5, shade(C_RED, 0.7f));
-      g.text(CENTER, 197, "R.I.P.", C_WHITE, 1, MIDDLE);
-    }
-  } else {
+  if (b.stage != DEAD) {
     int ax = CENTER - (an * 34) / 2;
     for (int i = 0; i < an && menu < 0; i++) {
       uint16_t c = frameN ? C_RED : shade(C_RED, 0.7f);

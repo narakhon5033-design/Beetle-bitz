@@ -370,11 +370,15 @@ static void screenshots() {
   for (int i = 0; i <= M_TANK; i++) press(a, p, ms, BTN_A);
   press(a, p, ms, BTN_B);
   shot(a, "15_tanks");
-  // species picker: move to the dead tank (slot 4), lay it to rest, then pick a new larva
-  for (int i = 0; i < 3; i++) press(a, p, ms, BTN_A);
-  press(a, p, ms, BTN_B);
-  press(a, p, ms, BTN_C);  // dismiss message
-  press(a, p, ms, BTN_B);
+  // the dead tank shows a grave; A+C together lays it to rest and opens the larva picker
+  press(a, p, ms, BTN_C);
+  w.active = 3;
+  press(a, p, ms, 0, 10);
+  shot(a, "17_grave");
+  press(a, p, ms, BTN_A, 1);
+  press(a, p, ms, BTN_C, 3);
+  CHECK(a.scene == SC_NEW, "A+C at the grave opens the larva picker, scene=%d", a.scene);
+  CHECK(w.slot[3].stage == EMPTY, "grave cleared");
   for (int i = 0; i < 3; i++) press(a, p, ms, BTN_A);
   shot(a, "16_new_larva");
   // all nine species

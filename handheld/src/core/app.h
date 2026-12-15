@@ -85,7 +85,11 @@ class App {
   Symbol lastPickSym = S_MISS;
   uint8_t lastPickPow = 0;
 
+  uint32_t aAt = 0, cAt = 0;  // when A and C were last pressed (for A+C)
   Beetle &cur() { return w.slot[w.active]; }
+  // All game sounds go through here: short square-wave "pi" beeps like a
+  // pocket pet toy, pitched down for a deeper tone.
+  void tone(uint16_t freq, uint16_t dur);
 
  public:
   // true while a hit is being animated (used by the desktop demo recorder)
