@@ -32,10 +32,11 @@
 
 ## Android
 
-พร้อมใช้ ไม่ต้องตั้งค่าเพิ่ม
+ไม่ต้องมี Android Studio: ทุกครั้งที่ push โค้ด GitHub Actions จะสร้าง APK ทดสอบให้ที่
+https://github.com/narakhon5033-design/Beetle-bitz/releases/download/android-test/beetle-bitz.apk
 
-1. `npm install` แล้ว `npm run android`
-2. กด Run ใน Android Studio ลงเครื่อง เปิดเกมหนึ่งครั้ง
+1. เปิดลิงก์ด้านบนในมือถือ Android ดาวน์โหลดแล้วกดติดตั้ง (ถ้าถาม ให้อนุญาต "ติดตั้งแอปที่ไม่รู้จัก" ให้เบราว์เซอร์)
+2. เปิดเกมหนึ่งครั้ง
 3. กดค้างที่หน้าจอหลัก > วิดเจ็ต > Beetle Bitz > "กล่องเลี้ยงด้วง" (ขนาด 4x3 ปรับขนาดได้)
 
 ## iOS (ต้องทำใน Xcode บน Mac ครั้งเดียว, iOS 17 ขึ้นไป)
