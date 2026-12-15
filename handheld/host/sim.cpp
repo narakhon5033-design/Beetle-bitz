@@ -220,36 +220,39 @@ static void testArenaBalance() {
       if (bt.winner == 0) wins[lg]++;
     }
   }
-  // the dungeon boss, one on three, every boss of the week
-  int bossWins = 0;
-  for (int game = 0; game < 700; game++) {
-    Battle bt;
-    battleStart(bt, 5000 + game * 13);
-    uint32_t day = makeTime(2026, 12, 1, 12, 0) + (game % 7) * DAY;
-    for (int i = 0; i < TEAM; i++) {
-      Beetle be;
-      memset(&be, 0, sizeof(be));
-      be.species = (game + i) % SPECIES_COUNT;
-      const Species &s = SPECIES[be.species];
-      be.hp = s.hp * 1.12f;
-      be.atk = s.atk * 1.1f;
-      be.def = s.def * 1.1f;
-      be.spd = s.spd * 1.1f;
-      bt.t[0][i] = fighterFromBeetle(be, -1, (uint8_t)((game + i) % EL_BASIC));
-      bt.t[1][i] = bossFighter(day);
-      if (i) bt.t[1][i].hp = 0, bt.t[1][i].maxHp = 1;
+  // the dungeon boss against a team of one, two or three, every boss of the week
+  for (int n = 1; n <= 3; n++) {
+    int bossWins = 0;
+    for (int game = 0; game < 700; game++) {
+      Battle bt;
+      battleStart(bt, 5000 + game * 13 + n);
+      uint32_t day = makeTime(2026, 12, 1, 12, 0) + (game % 7) * DAY;
+      for (int i = 0; i < TEAM; i++) {
+        Beetle be;
+        memset(&be, 0, sizeof(be));
+        be.species = (game + i) % SPECIES_COUNT;
+        const Species &s = SPECIES[be.species];
+        be.hp = s.hp * 1.12f;
+        be.atk = s.atk * 1.1f;
+        be.def = s.def * 1.1f;
+        be.spd = s.spd * 1.1f;
+        bt.t[0][i] = fighterFromBeetle(be, -1, (uint8_t)((game + i) % EL_BASIC));
+        if (i >= n) bt.t[0][i].hp = 0, bt.t[0][i].maxHp = 1;
+        bt.t[1][i] = bossFighter(day, n);
+        if (i) bt.t[1][i].hp = 0, bt.t[1][i].maxHp = 1;
+      }
+      Symbol r0[REEL], r1[REEL];
+      int guard = 0;
+      while (bt.winner < 0 && guard++ < 300) {
+        makeReel(bt.t[0][bt.act[0]], r0);
+        makeReel(bt.t[1][bt.act[1]], r1);
+        battleRound(bt, r0[battleRand(bt) % REEL], r1[battleRand(bt) % REEL]);
+      }
+      if (bt.winner == 0) bossWins++;
     }
-    Symbol r0[REEL], r1[REEL];
-    int guard = 0;
-    while (bt.winner < 0 && guard++ < 300) {
-      makeReel(bt.t[0][bt.act[0]], r0);
-      makeReel(bt.t[1][bt.act[1]], r1);
-      battleRound(bt, r0[battleRand(bt) % REEL], r1[battleRand(bt) % REEL]);
-    }
-    if (bt.winner == 0) bossWins++;
+    printf("dungeon boss vs a team of %d: well-raised team wins %d%%\n", n, bossWins / 7);
+    CHECK(bossWins > 140 && bossWins < 560, "boss is hard but beatable for %d: %d/700", n, bossWins);
   }
-  printf("dungeon boss: well-raised team wins %d%%\n", bossWins / 7);
-  CHECK(bossWins > 140 && bossWins < 560, "boss is hard but beatable: %d/700", bossWins);
   printf("well-raised team win rate by league:");
   for (int i = 0; i < 5; i++) printf(" L%d=%d%%", i + 1, wins[i] / 2);
   printf("\n");
@@ -642,6 +645,7 @@ static void screenshotsNew() {
 
   // the skill library: open SKILL from the menu, pick slot 2, browse the library
   w4.active = 0;
+  w4.coins = 150;  // enough for the species special (120), not for the ultimates
   for (int i = 0; i < SLOTS; i++) w4.ext2[i].dis = DZ_NONE;
   press(a4, p, ms, BTN_A);
   for (int i = 0; i < M_SKILL; i++) press(a4, p, ms, BTN_A);
@@ -656,7 +660,10 @@ static void screenshotsNew() {
   shot(a4, "28_skills_library");
   uint8_t before = w4.ext2[0].equip[1];
   press(a4, p, ms, BTN_B);
-  CHECK(w4.ext2[0].equip[1] != before, "equip a new skill from the library");
+  CHECK(w4.ext2[0].equip[1] != before, "buy and equip a new skill from the library");
+  CHECK(skillOwned(w4, SK_SPECIAL) && w4.coins == 30, "the special cost 120 coins: %u", (unsigned)w4.coins);
+  press(a4, p, ms, 0, 70);  // the LEARNED! message goes away
+  shot(a4, "28_skills_bought");
   press(a4, p, ms, BTN_C);
   // a disaster on the home screen: B fixes it
   const uint8_t dz[4] = {DZ_FLOOD, DZ_HEAT, DZ_ANTS, DZ_QUAKE};
@@ -702,6 +709,18 @@ static void screenshotsNew() {
 // Eggs, separate tank clocks, the NORMAL element and the daily dungeon.
 static void testEggsDungeon() {
   uint32_t t = makeTime(2026, 12, 16, 9, 0);
+  {  // coins and the skill shop
+    World w;
+    worldInit(w, t);
+    CHECK(skillOwned(w, SK_RAM) && skillOwned(w, SK_ELEM1) && !skillOwned(w, SK_SPECIAL), "four free skills");
+    CHECK(!buySkill(w, SK_SPECIAL), "can't buy with no coins");
+    CHECK(trainCoins(5) < fightCoins(true, false, false, false, 1.0f), "training pays less than a fight");
+    CHECK(fightCoins(true, true, false, false, 0.6f) < fightCoins(true, true, false, false, 1.6f),
+          "a stronger boss pays more");
+    addCoins(w, SKILL_PRICE[SK_SPECIAL]);
+    CHECK(buySkill(w, SK_SPECIAL) && skillOwned(w, SK_SPECIAL) && w.coins == 0, "bought SPECIAL");
+    CHECK(!buySkill(w, SK_SPECIAL), "can't buy twice");
+  }
   // NORMAL: no weakness, gets through every element
   CHECK(elMult(NORMAL, FIRE) > 1.2f && elMult(NORMAL, DARK) > 1.2f, "NORMAL hits every element");
   for (int e = 0; e < EL_BASIC; e++) CHECK(elMult((Element)e, NORMAL) == 1.0f, "nothing beats NORMAL (%d)", e);

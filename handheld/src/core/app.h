@@ -62,6 +62,7 @@ class App {
   bool dungeon = false;   // boss fight in the daily dungeon: never fatal
   Loot loot;              // prizes from the last boss win
   bool haveLoot = false;
+  int16_t coinsGot = 0;   // coins from the last fight or training
   bool havePick[2] = {false, false};
   Symbol pick[2];
   uint8_t power[2] = {0, 0};

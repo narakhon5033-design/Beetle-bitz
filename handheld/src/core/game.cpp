@@ -46,16 +46,55 @@ const char *skillName(uint8_t species, uint8_t el, uint8_t id, bool shortName) {
 void slotNew(World &w, int i, uint32_t rnd) {
   memset(&w.ext2[i], 0, sizeof(w.ext2[i]));
   w.ext2[i].el = (uint8_t)(rnd % EL_BASIC + 1);
-  static const uint8_t START[4] = {SK_RAM, SK_ELEM1, SK_SPECIAL, SK_ELEM2};
+  static const uint8_t START[4] = {SK_RAM, SK_GRIP, SK_ELEM1, SK_GUARD};
   memcpy(w.ext2[i].equip, START, 4);
+}
+
+const uint16_t SKILL_PRICE[SK_COUNT] = {0, 0, 0, 0, 120, 200, 300};
+
+bool buySkill(World &w, uint8_t id) {
+  if (id >= SK_COUNT || skillOwned(w, id) || w.coins < SKILL_PRICE[id]) return false;
+  w.coins -= SKILL_PRICE[id];
+  w.skillsOwned |= (uint8_t)(1 << id);
+  return true;
+}
+
+void addCoins(World &w, int n) {
+  int64_t c = (int64_t)w.coins + n;
+  w.coins = c < 0 ? 0 : c > COINS_MAX ? COINS_MAX : (uint32_t)c;
+}
+
+int fightCoins(bool won, bool dungeon, bool linked, bool practice, float ratio) {
+  if (ratio < 0.5f) ratio = 0.5f;
+  if (ratio > 2.0f) ratio = 2.0f;
+  float base;
+  if (linked) base = won ? 20 : 6;
+  else if (practice) base = won ? 10 : 3;
+  else if (dungeon) base = won ? 40 : 8;
+  else base = won ? 30 : 6;
+  return (int)(base * (linked ? 1.0f : ratio) + 0.5f);
+}
+
+// Skills that a save from before the shop already used stay owned.
+static void ownEquipped(World &w) {
+  w.skillsOwned |= SKILLS_FREE;
+  for (int i = 0; i < SLOTS; i++)
+    for (int k = 0; k < 4; k++) w.skillsOwned |= (uint8_t)(1 << (w.ext2[i].equip[k] % SK_COUNT));
 }
 
 bool worldLoad(World &w, uint32_t n) {
   bool ok = false;
   if (w.magic == SAVE_MAGIC && n == sizeof(World)) return true;
+  if (w.magic == SAVE_MAGIC_V6 && n == offsetof(World, coins)) {
+    memset((uint8_t *)&w + n, 0, sizeof(World) - n);
+    w.magic = SAVE_MAGIC;
+    ownEquipped(w);
+    return true;
+  }
   if (w.magic == SAVE_MAGIC_V5 && n == offsetof(World, idleAt)) {
     memset((uint8_t *)&w + n, 0, sizeof(World) - n);
     w.magic = SAVE_MAGIC;
+    ownEquipped(w);
     return true;
   }
   if (w.magic == SAVE_MAGIC_V4 && n == offsetof(World, ext2)) ok = true;
@@ -65,6 +104,7 @@ bool worldLoad(World &w, uint32_t n) {
   w.magic = SAVE_MAGIC;
   // beetles from before elements: give each one now
   for (int i = 0; i < SLOTS; i++) slotNew(w, i, w.lastSim * 2654435761u + i * 40503u + w.slot[i].born);
+  ownEquipped(w);
   return true;
 }
 
@@ -293,6 +333,7 @@ void worldInit(World &w, uint32_t now) {
   w.magic = SAVE_MAGIC;
   w.lastSim = now;
   for (int i = 0; i < SLOTS; i++) slotNew(w, i, now * 2654435761u + i * 40503u);
+  w.skillsOwned = SKILLS_FREE;
 }
 
 void startLarva(Beetle &b, uint8_t species, uint8_t nameIdx, uint32_t now) {

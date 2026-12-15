@@ -56,6 +56,8 @@ enum Icon : uint8_t {
   IC_RARE_EGG,
   IC_DUNGEON,
   IC_BOSS,
+  IC_COIN,
+  IC_LOCK,
   IC_COUNT
 };
 

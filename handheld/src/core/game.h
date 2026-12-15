@@ -58,7 +58,8 @@ struct BookEntry {
 
 constexpr int SLOTS = 4;
 constexpr int BOOK_MAX = 48;
-constexpr uint32_t SAVE_MAGIC = 0xBEE71E06;
+constexpr uint32_t SAVE_MAGIC = 0xBEE71E07;
+constexpr uint32_t SAVE_MAGIC_V6 = 0xBEE71E06;  // before coins and the skill shop
 constexpr uint32_t SAVE_MAGIC_V5 = 0xBEE71E05;  // before eggs, the dungeon and tank clocks
 constexpr uint32_t SAVE_MAGIC_V4 = 0xBEE71E04;  // before elements, skills and disasters
 constexpr uint32_t SAVE_MAGIC_V3 = 0xBEE71E03;  // older saves without WorldExt
@@ -77,6 +78,12 @@ struct SkillDef {
 };
 extern const SkillDef SKILLS[SK_COUNT];
 const char *skillName(uint8_t species, uint8_t el, uint8_t id, bool shortName);
+// Skill shop: four skills come free, the strong ones are bought with coins.
+// Coins come from training (a few), fights (many) and the dungeon boss
+// (more for a stronger boss).
+constexpr uint8_t SKILLS_FREE = (1 << SK_RAM) | (1 << SK_GUARD) | (1 << SK_GRIP) | (1 << SK_ELEM1);
+extern const uint16_t SKILL_PRICE[SK_COUNT];
+constexpr uint32_t COINS_MAX = 99999;
 
 // Items won in the mini game.
 enum Item : uint8_t { IT_FOOD, IT_WATER, IT_VITA, IT_SKIN, IT_TIME, IT_COUNT };
@@ -116,7 +123,19 @@ struct World {
   uint8_t dunTries;        // boss fights started that day
   uint8_t pity;            // boss wins since the last rare egg
   uint16_t bossWins;
+  // Added in version 7.
+  uint32_t coins;
+  uint8_t skillsOwned;  // bit per SkillId
 };
+
+inline bool skillOwned(const World &w, uint8_t id) { return (w.skillsOwned >> id) & 1; }
+// Buys skill id with coins. Returns false if owned already or too few coins.
+bool buySkill(World &w, uint8_t id);
+void addCoins(World &w, int n);
+// Coins for a fight: more for a stronger rival (ratio = rival power / mine).
+int fightCoins(bool won, bool dungeon, bool linked, bool practice, float ratio);
+// Coins for a training session, 0..5 hits.
+inline int trainCoins(int hits) { return 1 + hits / 2; }
 
 // Shows tank i on the home screen. The tank left behind stops its clock and
 // the new one picks up where it stopped.

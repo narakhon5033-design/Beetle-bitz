@@ -82,7 +82,7 @@ Fighter cpuFighter(uint32_t &rng, int league) {
   return fighterFromBeetle(be, -1, (uint8_t)(r() % EL_BASIC));
 }
 
-Fighter bossFighter(uint32_t now) {
+Fighter bossFighter(uint32_t now, int team) {
   Beetle be;
   memset(&be, 0, sizeof(be));
   be.species = bossSpecies(now);
@@ -94,7 +94,9 @@ Fighter bossFighter(uint32_t now) {
   // a giant: a third bigger than the record beetle of its kind
   be.sizeMm = (uint8_t)(s.mmMax * 4 / 3 > 255 ? 255 : s.mmMax * 4 / 3);
   Fighter f = fighterFromBeetle(be, -1, bossElement(now));
-  f.maxHp = f.hp = (int16_t)(be.hp * BOSS_HP);
+  if (team < 1) team = 1;
+  if (team > 3) team = 3;
+  f.maxHp = f.hp = (int16_t)(be.hp * BOSS_HP * team / 3);
   return f;
 }
 

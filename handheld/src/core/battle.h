@@ -53,7 +53,8 @@ FighterWire wireFromFighter(const Fighter &f);
 Fighter cpuFighter(uint32_t &rng, int league);
 // The dungeon boss of the day: one big beetle of the day's element with the
 // HP of several.
-Fighter bossFighter(uint32_t now);
+// Its HP is sized to the team that comes in (1..3 beetles).
+Fighter bossFighter(uint32_t now, int team = 3);
 constexpr float BOSS_HP = 3.6f;
 
 void battleStart(Battle &b, uint32_t seed);

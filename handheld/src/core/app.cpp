@@ -240,6 +240,8 @@ void App::update(uint32_t now, uint8_t pressed) {
           applyCourse(b, trainStat, trainHits, g1, g2);
           trainGain = (uint8_t)g1;
           trainGain2 = (uint8_t)g2;
+          coinsGot = (int16_t)trainCoins(trainHits);  // training pays a little
+          addCoins(w, coinsGot);
           p.save(w);
           go(SC_TRAIN_DONE);
         }
@@ -302,8 +304,11 @@ void App::update(uint32_t now, uint8_t pressed) {
     case SC_DUNGEON:
       if (pressed & BTN_C) go(SC_HOME);
       if (pressed & BTN_B) {
+        uint8_t ready[SLOTS];
         if (dungeonTriesLeft(w, p.now()) <= 0) {
           say("NO TRIES LEFT", "TOMORROW!", 2200);
+        } else if (readyAdults(w, ready) < 1) {
+          say("TOO HURT", "HEAL FIRST", 2000);
         } else {
           dungeonUseTry(w, p.now());
           p.save(w);
@@ -434,6 +439,18 @@ void App::update(uint32_t now, uint8_t pressed) {
         if (pressed & BTN_C) {
           page = 0;
           sel = skSlot;
+        }
+        if ((pressed & BTN_B) && !skillOwned(w, (uint8_t)sel)) {
+          // locked: buy it with coins, then it goes straight into the slot
+          if (buySkill(w, (uint8_t)sel)) {
+            say("LEARNED!", skillName(b.species, elementOf(w, w.active), (uint8_t)sel, false), 1800);
+            tone(2100, 150);
+          } else {
+            char need[16];
+            snprintf(need, sizeof(need), "NEED %d", SKILL_PRICE[sel]);
+            say(need, "COINS", 1600);
+            break;
+          }
         }
         if (pressed & BTN_B) {
           int other = -1;  // already equipped elsewhere? then the two swap places
@@ -581,6 +598,11 @@ void App::doMenu(MenuItem m) {
     case M_DUNGEON:
     case M_LINK: {
       uint8_t ready[SLOTS];
+      if (m == M_DUNGEON) {  // the dungeon takes a team of one to three
+        if (readyAdults(w, ready) < 1) say("NEED AN ADULT", "READY TO FIGHT", 2200);
+        else go(SC_DUNGEON);
+        break;
+      }
       if (readyAdults(w, ready) < TEAM) {
         say("NEED 3 ADULTS", "READY TO FIGHT", 2200);
         break;
@@ -625,16 +647,25 @@ void App::startBattle(bool isLink, bool isHost, uint32_t seed, const FighterWire
   battleStart(bt, seed);
   fightSeed = seed;
   uint8_t ready[SLOTS];
-  readyAdults(w, ready);
-  for (int i = 0; i < TEAM; i++)
-    bt.t[mySide][i] = fighterFromBeetle(w.slot[ready[i]], ready[i], elementOf(w, ready[i]));
+  int nReady = readyAdults(w, ready);
+  int team = nReady < TEAM ? nReady : TEAM;
+  for (int i = 0; i < TEAM; i++) {
+    if (i < team) {
+      bt.t[mySide][i] = fighterFromBeetle(w.slot[ready[i]], ready[i], elementOf(w, ready[i]));
+    } else {  // a short team (dungeon): the empty places are already out
+      bt.t[mySide][i] = bt.t[mySide][0];
+      bt.t[mySide][i].hp = 0;
+      bt.t[mySide][i].maxHp = 1;
+      bt.t[mySide][i].slot = -1;
+    }
+  }
   uint32_t r = seed ^ 0xA5A5A5A5u;
   for (int i = 0; i < TEAM; i++)
     bt.t[1 - mySide][i] = opp ? fighterFromWire(opp[i]) : cpuFighter(r, league);
   if (dungeon && !isLink) {
     // the boss of the day: one huge beetle of today's element, the size of
     // three. The other two places stay empty.
-    Fighter boss = bossFighter(p.now());
+    Fighter boss = bossFighter(p.now(), team);
     Fighter none = boss;
     none.hp = 0;
     none.maxHp = 1;
@@ -924,6 +955,18 @@ void App::finishBattle() {
     }
   }
   if (!linked && !practice && !dungeon && won && league == w.league && w.league < 5) w.league++;
+  // coins: more for a stronger rival
+  {
+    float pw[2] = {0, 0};
+    for (int s = 0; s < 2; s++)
+      for (int i = 0; i < TEAM; i++) {
+        const Fighter &f = bt.t[s][i];
+        if (f.maxHp > 1) pw[s] += f.maxHp / 4.0f + f.atk + f.def + f.spd;
+      }
+    float ratio = pw[mySide] > 0 ? pw[1 - mySide] / pw[mySide] : 1;
+    coinsGot = (int16_t)fightCoins(won, dungeon, linked, practice, ratio);
+    addCoins(w, coinsGot);
+  }
   haveLoot = false;
   if (dungeon && won) {
     loot = dungeonLoot(w, p.random32());
@@ -1050,6 +1093,15 @@ static void drawEgg(Gfx &g, int cx, int cy, int r, uint8_t el, float k, uint32_t
   }
 }
 
+// "+25" with a coin, centred on x.
+static void coinLine(Gfx &g, int x, int y, const char *pre, long n, uint16_t col) {
+  char buf[24];
+  snprintf(buf, sizeof(buf), "%s%ld", pre, n);
+  int tw = Gfx::textWidth(buf, 2);
+  drawIcon(g, IC_COIN, x - tw / 2 - 6, y + 7, 1);
+  g.text(x + 6, y, buf, col, 2, MIDDLE);
+}
+
 static void panel(Gfx &g, const char *a, const char *b) {
   g.roundRect(30, 92, 180, 56, 10, C_PANEL);
   g.text(CENTER, b[0] ? 102 : 113, a, C_TEXT, 2, MIDDLE);
@@ -1166,6 +1218,7 @@ void App::draw(Gfx &g) {
                  STAT_NAME[courseStat(trainStat, 1)], trainGain2);
       else snprintf(buf, sizeof(buf), trainHits < 3 ? "NO GAIN" : "MAXED OUT");
       g.text(CENTER, 176, buf, any ? C_GOLD : C_DIM, 2, MIDDLE);
+      coinLine(g, CENTER, 198, "+", coinsGot, C_GOLD);
       break;
     }
     case SC_ARENA: {
@@ -1207,7 +1260,8 @@ void App::draw(Gfx &g) {
                    dead ? "DIED" : f.hp <= 0 ? "HURT" : "OK");
           g.text(CENTER, 108 + i * 22, buf, dead ? C_RED : f.hp <= 0 ? C_GOLD : C_GREEN, 2, MIDDLE);
         }
-        if (resultText == 1 && !linked) g.text(CENTER, 184, "LEAGUE CLEARED", C_GOLD, 1, MIDDLE);
+        if (resultText == 1 && !linked && !haveLoot) g.text(CENTER, 176, "LEAGUE CLEARED", C_GOLD, 1, MIDDLE);
+        coinLine(g, CENTER, 188, "+", coinsGot, C_GOLD);
       }
       break;
     }
@@ -2232,7 +2286,13 @@ void App::drawBag(Gfx &g) {
   frame(g, rgb565(0x3a, 0x2a, 0x1c));
   g.roundRect(30, 20, 180, 30, 12, rgb565(0x8a, 0x5a, 0x30));
   drawIcon(g, IC_BAG, 56, 35, 1);
-  g.text(CENTER + 10, 29, "BAG", C_GOLD, 2, MIDDLE);
+  g.text(CENTER - 4, 29, "BAG", C_GOLD, 2, MIDDLE);
+  {
+    char cb[10];
+    snprintf(cb, sizeof(cb), "%lu", (unsigned long)w.coins);
+    drawIcon(g, IC_COIN, 150, 35, 1);
+    g.text(160, 31, cb, C_GOLD, 1);
+  }
   static const char *const EGG_NAME[2] = {"BEETLE EGG", "RARE EGG"};
   static const char *const EGG_HELP[2] = {"RANDOM BEETLE + ELEMENT", "NORMAL: NO WEAKNESS"};
   if (sel >= BAG_N) sel = 0;
@@ -2313,6 +2373,7 @@ void App::drawLoot(Gfx &g) {
     g.text(76, y + 15, TIER[t], TCOL[t], 1);
   }
   char buf[28];
+  coinLine(g, CENTER, 178, "+", coinsGot, C_GOLD);
   snprintf(buf, sizeof(buf), "RARE EGG NEXT %d.%d%%", rareEggRate(w) / 10, rareEggRate(w) % 10);
   g.text(CENTER, 204, buf, C_DIM, 1, MIDDLE);
 }
@@ -2323,6 +2384,12 @@ void App::drawSkills(Gfx &g) {
   const uint8_t *eq = w.ext2[w.active].equip;
   frame(g, C_BG);
   g.text(CENTER, 18, "SKILLS", C_GOLD, 2, MIDDLE);
+  {  // coins in the purse, top right
+    char cb[10];
+    snprintf(cb, sizeof(cb), "%lu", (unsigned long)w.coins);
+    drawIcon(g, IC_COIN, 166, 41, 1);
+    g.text(176, 37, cb, C_GOLD, 1);
+  }
   // element badge
   g.roundRect(CENTER - 36, 38, 72, 14, 6, EL_COLOR[el]);
   g.text(CENTER, 41, EL_NAME[el], C_BLACK, 1, MIDDLE);
@@ -2350,13 +2417,21 @@ void App::drawSkills(Gfx &g) {
     bool s = i == sel;
     bool on = false;
     for (int k = 0; k < 4; k++) on |= eq[k] == i;
+    bool own = skillOwned(w, (uint8_t)i);
     if (s) g.roundRect(38, y - 2, 164, 12, 4, C_PANEL);
-    drawIconFaded(g, skillIcon(i, el), 48, y + 4, 1, s ? 0 : 0.4f, s ? C_PANEL : C_BG);
+    if (own) drawIconFaded(g, skillIcon(i, el), 48, y + 4, 1, s ? 0 : 0.4f, s ? C_PANEL : C_BG);
+    else drawIconFaded(g, IC_LOCK, 48, y + 4, 1, s ? 0 : 0.3f, s ? C_PANEL : C_BG);
     g.text(60, y, skillName(b.species, el, i, false), s ? C_GOLD : on ? C_TEXT : C_DIM, 1);
-    int t = SKILLS[i].tier;
-    for (int k = 0; k < t; k++) g.fillCircle(170 + k * 6, y + 3, 2, on ? C_RED : C_DIM);
+    if (own) {
+      int t = SKILLS[i].tier;
+      for (int k = 0; k < t; k++) g.fillCircle(170 + k * 6, y + 3, 2, on ? C_RED : C_DIM);
+    } else {
+      char pb[8];
+      snprintf(pb, sizeof(pb), "%d", SKILL_PRICE[i]);
+      g.text(198, y, pb, w.coins >= SKILL_PRICE[i] ? C_GOLD : rgb565(0x9a, 0x70, 0x30), 1, RIGHT);
+    }
   }
-  g.text(CENTER, 206, "B:PUT IN C:BACK", C_DIM, 1, MIDDLE);
+  g.text(CENTER, 206, skillOwned(w, (uint8_t)sel) ? "B:PUT IN C:BACK" : "B:BUY C:BACK", C_DIM, 1, MIDDLE);
 }
 
 }  // namespace bb
