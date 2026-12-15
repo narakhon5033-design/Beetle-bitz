@@ -123,7 +123,8 @@ void App::update(uint32_t now, uint8_t pressed) {
     case SC_HOME:
       if (pressed & BTN_A) menu = (menu + 1) % M_COUNT;
       if (pressed & BTN_B) {
-        if (menu < 0) menu = 0;
+        if (menu < 0 && cur().stage == EMPTY) go(SC_NEW);  // empty tank: B picks a larva
+        else if (menu < 0) menu = 0;
         else doMenu((MenuItem)menu);
       }
       if (pressed & BTN_C) {
@@ -827,8 +828,14 @@ void App::drawHome(Gfx &g) {
   }
   if (b.stage == LARVA && b.moist > 85) g.fillRect(40, soilY, 160, 2, C_BLUE);
   if (b.stage == EMPTY) {
-    g.text(CENTER, 104, "EMPTY TANK", C_INK, 2, MIDDLE);
-    g.text(CENTER, 128, "MENU > TANK", C_INK, 1, MIDDLE);
+    g.text(CENTER, 96, "EMPTY TANK", C_INK, 2, MIDDLE);
+    // a larva picture and the B button: press B to start
+    Beetle tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    tmp.stage = LARVA;
+    drawBeetle(g, tmp, CENTER - 24, 150, 1, frameN);
+    g.fillCircle(CENTER + 26, 136, 13, frameN ? C_GOLD : shade(C_GOLD, 0.8f));
+    g.text(CENTER + 26, 131, "B", C_INK, 2, MIDDLE);
   } else if (inSoil) {
     // the larva or pupa lies in its own chamber in the soil
     uint16_t cell = shade(C_SOIL, 0.6f);
