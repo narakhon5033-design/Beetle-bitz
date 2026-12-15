@@ -946,6 +946,7 @@ static void testStory() {
   threeAdults(w5, t5, 2, 5, 7);
   w5.storyDone = 12;
   w5.rankPts = 90;
+  for (int i = 0; i < 3; i++) w5.lv[i] = (uint8_t)(12 + i);  // the best is Lv.14: stage 13 needs Lv.13
   w5.storyClears[12] = 1;
   w5.storyGot[12] = 1;
   HostPlatform p5(77);
@@ -990,6 +991,89 @@ static void testStory() {
   shot(a5, "41_skills_story");
   press(a5, p5, ms, BTN_C);
   press(a5, p5, ms, BTN_C);
+
+  // levels: exp from fights and training, capped at 50, stronger fighters
+  {
+    World wl;
+    uint32_t tl = t;
+    threeAdults(wl, tl, 0, 1, 2);
+    CHECK(levelOf(wl, 0) == 1, "adults start at Lv.1");
+    CHECK(addExp(wl, 0, expNeed(1)) == 1 && levelOf(wl, 0) == 2, "level up");
+    addExp(wl, 0, 60000);
+    CHECK(levelOf(wl, 0) == LV_MAX && wl.exp[0] == 0, "capped at 50");
+    CHECK(addExp(wl, 3, 100) == 0, "no exp for an empty tank");
+    Fighter a = fighterFromBeetle(wl.slot[1], 1), b2 = a;
+    applyLevel(b2, 50);
+    CHECK(b2.atk > a.atk && b2.maxHp > a.maxHp, "Lv.50 fights stronger");
+    int total = 0;
+    for (int l = 1; l < LV_MAX; l++) total += expNeed(l);
+    printf("levels: %d exp from Lv.1 to Lv.50; a stage-25 win gives %d\n", total, 20 + 4 * 24);
+  }
+  // a replay of a cleared stage: FIGHT or AUTO, three a day
+  {
+    CHECK(a5.scene == SC_HOME, "back home, scene=%d", a5.scene);
+    for (int i = 0; i < 3; i++) w5.slot[i].injury = 0;
+    w5.storyClears[12] = 3;
+    int autoWins = 0;
+    for (int r = 0; r < REPLAYS_PER_DAY + 1; r++) {
+      press(a5, p5, ms, BTN_A);
+      for (int i = 0; i < M_STORY; i++) press(a5, p5, ms, BTN_A);
+      press(a5, p5, ms, BTN_B);            // stage select opens on stage 14 (the next one)
+      for (int i = 0; i < 13; i++) press(a5, p5, ms, BTN_A);  // wrap round to stage 13
+      press(a5, p5, ms, BTN_B);            // cleared stage: FIGHT / AUTO
+      if (r == REPLAYS_PER_DAY) {
+        CHECK(a5.scene == SC_STORY, "no fourth replay today, scene=%d", a5.scene);
+        shot(a5, "44_story_no_replays");
+        press(a5, p5, ms, 0, 80);
+        press(a5, p5, ms, BTN_C);
+        break;
+      }
+      press(a5, p5, ms, BTN_A);            // AUTO
+      if (r == 0) shot(a5, "44_story_auto");
+      press(a5, p5, ms, BTN_B);
+      CHECK(a5.scene == SC_BATTLE, "auto replay starts, scene=%d", a5.scene);
+      int st = 0;
+      while (a5.scene == SC_BATTLE && st++ < 20000) {
+        ms += 33;
+        a5.update(ms, 0);  // nobody touches a button
+      }
+      CHECK(a5.scene == SC_BATTLE_END, "the auto fight finishes by itself, scene=%d", a5.scene);
+      if (r == 0) shot(a5, "44_auto_end");
+      autoWins += w5.slot[0].wins;
+      press(a5, p5, ms, 0, 30);
+      press(a5, p5, ms, BTN_B);
+      if (a5.scene == SC_LOOT) {
+        press(a5, p5, ms, 0, 30);
+        press(a5, p5, ms, BTN_B);
+      }
+      for (int i = 0; i < 3; i++) w5.slot[i].injury = 0;
+    }
+    CHECK(replaysLeft(w5, 12, p5.t) == 0 && replaysLeft(w5, 12, p5.t + DAY) == REPLAYS_PER_DAY,
+          "three replays a day, fresh the next day");
+    CHECK(levelOf(w5, 0) > 12, "fights give exp: Lv.%d", levelOf(w5, 0));
+  }
+  // one picture of each chapter's place to fight
+  for (int ch = 0; ch < 5; ch++) {
+    World wb;
+    uint32_t tb = t;
+    threeAdults(wb, tb, (uint8_t)ch, (uint8_t)(ch + 2), (uint8_t)(ch + 4));
+    wb.storyDone = (uint8_t)(ch * 10);
+    for (int i = 0; i < 3; i++) wb.lv[i] = 50;
+    HostPlatform pb(40 + ch);
+    pb.t = tb;
+    App ab(wb, pb);
+    uint32_t mb = 1000;
+    ab.begin(mb);
+    press(ab, pb, mb, BTN_A);
+    for (int i = 0; i < M_STORY; i++) press(ab, pb, mb, BTN_A);
+    press(ab, pb, mb, BTN_B);
+    press(ab, pb, mb, BTN_B);
+    CHECK(ab.scene == SC_BATTLE, "chapter %d fight, scene=%d", ch + 1, ab.scene);
+    press(ab, pb, mb, BTN_B, 4);
+    char nm[24];
+    snprintf(nm, sizeof(nm), "45_chapter_%d", ch + 1);
+    shot(ab, nm);
+  }
 
   // fighting hurt: a beetle that is sent in hurt and knocked out may die
   int died = 0, diedHealthy = 0;

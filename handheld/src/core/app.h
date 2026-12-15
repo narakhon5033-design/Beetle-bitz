@@ -67,6 +67,11 @@ class App {
   int8_t lootStage = -1;  // loot screen: story stage, -1 = the dungeon
   bool rankUp = false;
   uint8_t cpuOk = 55;     // how often the CPU lands its move (percent)
+  bool autoFight = false; // story replays: the beetle fights on its own
+  uint8_t stChoice = 0;   // story: 0 fight yourself, 1 auto
+  int16_t expGot = 0;     // exp each beetle got from the last fight / training
+  uint8_t lvGain = 0;     // most levels any of them gained
+  void giveExp(int n);    // to every beetle of my team in the last fight
   bool havePick[2] = {false, false};
   Symbol pick[2];
   uint8_t power[2] = {0, 0};

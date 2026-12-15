@@ -48,6 +48,8 @@ struct Battle {
 
 Fighter fighterFromBeetle(const Beetle &b, int8_t slot, uint8_t el = 0);
 Fighter fighterFromWire(const FighterWire &w);
+// A levelled adult hits harder and lasts longer (see levelMult).
+void applyLevel(Fighter &f, int lv);
 FighterWire wireFromFighter(const Fighter &f);
 // CPU opponent for an arena league (0..4).
 Fighter cpuFighter(uint32_t &rng, int league);

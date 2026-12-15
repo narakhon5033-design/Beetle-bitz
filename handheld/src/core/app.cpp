@@ -242,6 +242,8 @@ void App::update(uint32_t now, uint8_t pressed) {
           trainGain2 = (uint8_t)g2;
           coinsGot = (int16_t)trainCoins(trainHits);  // training pays a little
           addCoins(w, coinsGot);
+          expGot = (int16_t)(10 + trainHits * 4);
+          lvGain = (uint8_t)addExp(w, w.active, expGot);
           p.save(w);
           go(SC_TRAIN_DONE);
         }
@@ -260,6 +262,7 @@ void App::update(uint32_t now, uint8_t pressed) {
       if (pressed & BTN_B) {
         dungeon = false;
         story = -1;
+        autoFight = false;
         practice = sel == 1;
         league = practice ? 0 : (w.league < 5 ? w.league : 4);
         cpuOk = (uint8_t)(45 + league * 10);
@@ -317,6 +320,7 @@ void App::update(uint32_t now, uint8_t pressed) {
           practice = false;
           dungeon = true;
           story = -1;
+          autoFight = false;
           league = 3;  // the boss handles its moves well
           cpuOk = 75;
           startBattle(false, false, p.random32(), nullptr);
@@ -326,23 +330,39 @@ void App::update(uint32_t now, uint8_t pressed) {
 
     case SC_STORY: {
       int last = w.storyDone < STORY_STAGES ? w.storyDone : STORY_STAGES - 1;  // stages open so far
-      if (pressed & BTN_A) sel = sel >= last ? 0 : sel + 1;
-      if (pressed & BTN_C) go(SC_HOME);
-      if (pressed & BTN_B) {
-        uint8_t ready[SLOTS];
-        if (rankOf(w) < storyRankNeed(sel)) {
-          char need[20];
-          snprintf(need, sizeof(need), "NEED %s", RANK_NAME[storyRankNeed(sel)]);
-          say(need, "RANK", 2000);
-        } else if (readyAdults(w, ready) < 1) {
-          say("NEED AN ADULT", "READY TO FIGHT", 2000);
-        } else {
-          practice = dungeon = false;
-          story = (int8_t)sel;
-          league = 0;
-          cpuOk = (uint8_t)(sel + 35 > 85 ? 85 : sel + 35);  // rivals play better stage by stage
-          startBattle(false, false, p.random32(), nullptr);
-        }
+      bool replay = sel < w.storyDone;  // cleared before: limited a day, can fight on its own
+      if (page == 1) {  // FIGHT or AUTO for a replay
+        if (pressed & BTN_A) stChoice = !stChoice;
+        if (pressed & BTN_C) page = 0;
+        if (!(pressed & BTN_B)) break;
+      } else {
+        if (pressed & BTN_A) sel = sel >= last ? 0 : sel + 1;
+        if (pressed & BTN_C) go(SC_HOME);
+        if (!(pressed & BTN_B)) break;
+      }
+      uint8_t ready[SLOTS];
+      int n = readyAdults(w, ready), best = 0;
+      for (int i = 0; i < n; i++) best = levelOf(w, ready[i]) > best ? levelOf(w, ready[i]) : best;
+      if (n < 1) {
+        say("NEED AN ADULT", "READY TO FIGHT", 2000);
+      } else if (best < storyLvNeed(sel)) {
+        char need[20];
+        snprintf(need, sizeof(need), "NEED LV.%d", storyLvNeed(sel));
+        say(need, "TRAIN AND FIGHT", 2000);
+      } else if (replay && replaysLeft(w, sel, p.now()) <= 0) {
+        say("NO REPLAYS LEFT", "TOMORROW!", 2000);
+      } else if (replay && page == 0) {
+        page = 1;  // ask: fight it yourself, or let it fight on its own
+        stChoice = 0;
+      } else {
+        if (replay) useReplay(w, sel, p.now());
+        autoFight = replay && stChoice == 1;
+        page = 0;
+        practice = dungeon = false;
+        story = (int8_t)sel;
+        league = 0;
+        cpuOk = (uint8_t)(sel + 35 > 85 ? 85 : sel + 35);  // rivals play better stage by stage
+        startBattle(false, false, p.random32(), nullptr);
       }
       break;
     }
@@ -691,6 +711,7 @@ void App::startBattle(bool isLink, bool isHost, uint32_t seed, const FighterWire
   for (int i = 0; i < TEAM; i++) {
     if (i < team) {
       bt.t[mySide][i] = fighterFromBeetle(w.slot[ready[i]], ready[i], elementOf(w, ready[i]));
+      applyLevel(bt.t[mySide][i], levelOf(w, ready[i]));
     } else {  // a short team (dungeon): the empty places are already out
       bt.t[mySide][i] = bt.t[mySide][0];
       bt.t[mySide][i].hp = 0;
@@ -849,6 +870,22 @@ void App::submitPick() {
 void App::updateBattle(uint8_t pressed) {
   if (linked) linkPoll();
   if (scene != SC_BATTLE) return;
+  if (inChal && inSkill && autoFight && ms - chalAt > 700) {
+    // AUTO: the beetle picks one of its skills and lands it about as often
+    // as a fair player would (strong skills miss more)
+    const Fighter &me = bt.t[mySide][bt.act[mySide]];
+    const uint8_t *eq = me.slot >= 0 ? w.ext2[me.slot].equip : DEFAULT_EQUIP;
+    static const uint8_t OK_BY_TIER[6] = {0, 80, 66, 52, 40, 32};
+    skillSel = (uint8_t)(p.random32() % 4);
+    skill = eq[skillSel] % SK_COUNT;
+    inSkill = false;
+    chal = CH_SLIDE;
+    chalAt = ms;
+    bool ok = SKILLS[skill].sym == S_GUARD || (int)(p.random32() % 100) < OK_BY_TIER[SKILLS[skill].tier];
+    endChallenge(ok);
+    myQ = ok ? (uint8_t)(55 + p.random32() % 40) : 0;
+    return;
+  }
   if (inChal && inSkill) {
     const Fighter &me = bt.t[mySide][bt.act[mySide]];
     const uint8_t *eq = me.slot >= 0 ? w.ext2[me.slot].equip : DEFAULT_EQUIP;
@@ -982,6 +1019,17 @@ void App::updateBattle(uint8_t pressed) {
   }
 }
 
+void App::giveExp(int n) {
+  expGot = (int16_t)n;
+  lvGain = 0;
+  for (int i = 0; i < TEAM; i++) {
+    const Fighter &f = bt.t[mySide][i];
+    if (f.slot < 0) continue;
+    int g = addExp(w, f.slot, n);
+    if (g > lvGain) lvGain = (uint8_t)g;
+  }
+}
+
 void App::finishBattle() {
   bool won = bt.winner == mySide;
   resultText = won ? 1 : 2;
@@ -1016,6 +1064,11 @@ void App::finishBattle() {
     }
   }
   if (!linked && !practice && !dungeon && story < 0 && won && league == w.league && w.league < 5) w.league++;
+  // exp for every beetle that fought: more for a win and for harder fights
+  {
+    int e = linked ? 30 : practice ? 12 : dungeon ? 60 : story >= 0 ? 20 + 4 * story : 30 + 8 * league;
+    giveExp(won ? e : e / 3);
+  }
   // rank points: every win counts, harder fights count more
   {
     int pts = !won ? 1 : linked ? 5 : practice ? 1 : dungeon ? 8 : story >= 0 ? 3 + story / 5 : 6;
@@ -1047,6 +1100,7 @@ void App::finishBattle() {
   }
   dungeon = false;
   story = -1;
+  autoFight = false;
   if (linked) p.linkEnd();
   p.save(w);
   tone(won ? 1760 : 220, won ? 300 : 500);
@@ -1076,7 +1130,9 @@ void App::sendHello() {
   uint8_t ready[SLOTS];
   readyAdults(w, ready);
   for (int i = 0; i < TEAM; i++) {
-    FighterWire fw = wireFromFighter(fighterFromBeetle(w.slot[ready[i]], ready[i]));
+    Fighter lf = fighterFromBeetle(w.slot[ready[i]], ready[i], elementOf(w, ready[i]));
+    applyLevel(lf, levelOf(w, ready[i]));
+    FighterWire fw = wireFromFighter(lf);
     memcpy(d + 4 + i * sizeof(FighterWire), &fw, sizeof(FighterWire));
   }
   linkSend(PK_HELLO, 0, d, sizeof(d));
@@ -1293,7 +1349,9 @@ void App::draw(Gfx &g) {
                  STAT_NAME[courseStat(trainStat, 1)], trainGain2);
       else snprintf(buf, sizeof(buf), trainHits < 3 ? "NO GAIN" : "MAXED OUT");
       g.text(CENTER, 176, buf, any ? C_GOLD : C_DIM, 2, MIDDLE);
-      coinLine(g, CENTER, 198, "+", coinsGot, C_GOLD);
+      coinLine(g, CENTER, 196, "+", coinsGot, C_GOLD);
+      snprintf(buf, sizeof(buf), lvGain ? "EXP +%d LV UP!" : "EXP +%d", expGot);
+      g.text(CENTER, 216, buf, lvGain ? C_GOLD : C_GREEN, 1, MIDDLE);
       break;
     }
     case SC_ARENA: {
@@ -1335,7 +1393,9 @@ void App::draw(Gfx &g) {
                    dead ? "DIED" : f.hp <= 0 ? "HURT" : "OK");
           g.text(CENTER, 108 + i * 22, buf, dead ? C_RED : f.hp <= 0 ? C_GOLD : C_GREEN, 2, MIDDLE);
         }
-        if (resultText == 1 && !linked && !haveLoot) g.text(CENTER, 176, "LEAGUE CLEARED", C_GOLD, 1, MIDDLE);
+        char eb[28];
+        snprintf(eb, sizeof(eb), lvGain ? "EXP +%d  LEVEL UP!" : "EXP +%d", expGot);
+        g.text(CENTER, 174, eb, lvGain ? C_GOLD : C_GREEN, 1, MIDDLE);
         coinLine(g, CENTER, 188, "+", coinsGot, C_GOLD);
       }
       break;
@@ -1700,6 +1760,7 @@ void App::drawHome(Gfx &g) {
   if (b.stage != EMPTY) {
     if (b.stage == LARVA)
       snprintf(buf, sizeof(buf), "%s LARVA L%d", NAMES[b.nameIdx], larvaInstar(b.growth));
+    else if (b.stage == ADULT) snprintf(buf, sizeof(buf), "%s LV.%d", NAMES[b.nameIdx], levelOf(w, w.active));
     else snprintf(buf, sizeof(buf), "%s %s", NAMES[b.nameIdx], STAGE_NAME[b.stage]);
     g.text(CENTER, 50, buf, C_INK, 1, MIDDLE);
   }
@@ -1756,12 +1817,12 @@ void App::drawStatus(Gfx &g) {
   const Species &s = SPECIES[b.species];
   char buf[32];
   g.text(CENTER, 26, NAMES[b.nameIdx], C_GOLD, 2, MIDDLE);
-  g.text(CENTER, 46, s.name, C_DIM, 1, MIDDLE);
+  g.text(CENTER, 43, s.name, C_DIM, 1, MIDDLE);
   {
     Element el = elementOf(w, w.active);
-    g.roundRect(CENTER - 34, 58, 68, 13, 5, EL_COLOR[el]);
-    g.text(CENTER + 4, 61, EL_NAME[el], C_BLACK, 1, MIDDLE);
-    drawIcon(g, elementIcon(el), CENTER - 44, 64, 1);
+    g.roundRect(CENTER - 34, 53, 68, 13, 5, EL_COLOR[el]);
+    g.text(CENTER + 4, 56, EL_NAME[el], C_BLACK, 1, MIDDLE);
+    drawIcon(g, elementIcon(el), CENTER - 44, 59, 1);
   }
   auto row = [&](int y, const char *label, float v, uint16_t c, const char *val) {
     g.text(46, y, label, C_TEXT, 1);
@@ -1797,6 +1858,14 @@ void App::drawStatus(Gfx &g) {
     g.text(CENTER, 110, buf, C_TEXT, 2, MIDDLE);
     g.text(CENTER, 140, "DON'T DISTURB!", C_RED, 1, MIDDLE);
   } else if (b.stage == ADULT) {
+    {  // level and the exp bar to the next one
+      int lv = levelOf(w, w.active);
+      char lb[10];
+      snprintf(lb, sizeof(lb), "LV.%d", lv);
+      if (lv >= LV_MAX) snprintf(buf, sizeof(buf), "MAX");
+      else snprintf(buf, sizeof(buf), "%d/%d", w.exp[w.active], expNeed(lv));
+      row(70, lb, lv >= LV_MAX ? 1 : (float)w.exp[w.active] / expNeed(lv), C_GOLD, buf);
+    }
     uint8_t v[4] = {b.hp, b.atk, b.def, b.spd};
     uint8_t base[4] = {s.hp, s.atk, s.def, s.spd};
     for (int i = 0; i < 4; i++) {
@@ -1936,9 +2005,10 @@ static void fightPose(FightStyle st, bool landed, float t, Pose &a, Pose &d, boo
   }
 }
 
-static void drawLog(Gfx &g, int top) {
-  const uint16_t bark = rgb565(0x7a, 0x4a, 0x26), barkHi = rgb565(0x9c, 0x66, 0x38),
-                 barkLo = rgb565(0x55, 0x32, 0x18), ground = rgb565(0x5a, 0x7a, 0x3c);
+static void drawLog(Gfx &g, int top, uint16_t ground = rgb565(0x5a, 0x7a, 0x3c), bool gold = false) {
+  const uint16_t bark = gold ? rgb565(0x9a, 0x6a, 0x1c) : rgb565(0x7a, 0x4a, 0x26),
+                 barkHi = gold ? rgb565(0xe8, 0xc0, 0x40) : rgb565(0x9c, 0x66, 0x38),
+                 barkLo = gold ? rgb565(0x6a, 0x44, 0x10) : rgb565(0x55, 0x32, 0x18);
   g.fillRect(0, top + 30, SCREEN, SCREEN - top - 30, ground);
   g.fillRect(0, top, SCREEN, 30, bark);
   g.fillRect(0, top, SCREEN, 3, barkHi);
@@ -1948,6 +2018,97 @@ static void drawLog(Gfx &g, int top) {
   for (int i = 0; i < 8; i++) {
     int y = top + 8 + (i * 7) % 15;
     g.fillRect(gx[i], y, 18 + (i * 5) % 14, 2, barkLo);
+  }
+}
+
+// The five story chapters each have their own place to fight in.
+// Returns the sky colour (used for wing tints).
+static uint16_t drawChapterBg(Gfx &g, int ch, int LOG, uint32_t ms) {
+  switch (ch) {
+    case 0: {  // MOSSY WOOD: dark trunks, moss and toadstools
+      uint16_t sky = rgb565(0x5e, 0x9a, 0x52);
+      frame(g, sky);
+      static const int16_t TR[4][2] = {{22, 16}, {84, 12}, {150, 18}, {214, 14}};
+      for (auto &t : TR) g.fillRect(t[0] - t[1] / 2, 0, t[1], LOG, rgb565(0x3a, 0x2a, 0x1a));
+      for (int i = 0; i < 6; i++) g.fillCircle(10 + i * 44, 40 + (i & 1) * 14, 30, rgb565(0x3e, 0x7a, 0x34));
+      static const int16_t BU[5][3] = {{30, 118, 22}, {72, 112, 18}, {124, 108, 22}, {172, 114, 20}, {214, 120, 22}};
+      for (auto &b : BU) g.fillCircle(b[0], b[1], b[2], rgb565(0x4c, 0x8a, 0x3e));
+      static const int16_t MU[3] = {44, 118, 196};
+      for (int x : MU) {
+        g.fillRect(x - 2, LOG - 10, 4, 10, rgb565(0xf0, 0xe8, 0xd0));
+        g.fillEllipse(x, LOG - 11, 8, 5, rgb565(0xd8, 0x40, 0x30));
+        g.fillCircle(x - 3, LOG - 12, 1, C_WHITE);
+        g.fillCircle(x + 3, LOG - 13, 1, C_WHITE);
+      }
+      drawLog(g, LOG, rgb565(0x3e, 0x6a, 0x2c));
+      return sky;
+    }
+    case 1: {  // RIVER BANK: sky, a flowing river behind the log, reeds
+      uint16_t sky = rgb565(0x9c, 0xd4, 0xf0);
+      frame(g, sky);
+      g.fillCircle(60, 40, 18, rgb565(0xf8, 0xf0, 0xc0));
+      g.fillRect(0, 96, SCREEN, LOG - 96, rgb565(0x3a, 0x8a, 0xc8));
+      for (int i = 0; i < 8; i++) {  // ripples drift along
+        int x = (int)((i * 37 + ms / 40) % 260) - 10, y = 104 + (i * 11) % 36;
+        g.fillRect(x, y, 14, 2, rgb565(0xb8, 0xe4, 0xf8));
+      }
+      for (int i = 0; i < 7; i++) {
+        int x = 14 + i * 34 + (i & 1) * 8;
+        g.line(x, LOG, x + 2, LOG - 34 - (i % 3) * 8, 2, rgb565(0x5a, 0x8a, 0x34));
+        g.fillEllipse(x + 2, LOG - 36 - (i % 3) * 8, 3, 7, rgb565(0x7a, 0x50, 0x2a));
+      }
+      drawLog(g, LOG, rgb565(0xd8, 0xc0, 0x86));
+      return sky;
+    }
+    case 2: {  // FIRE HILL: a red sky, a smoking volcano, embers
+      uint16_t sky = rgb565(0xe0, 0x7a, 0x44);
+      frame(g, sky);
+      for (int y = 0; y < 60; y += 6) g.fillRect(0, y, SCREEN, 6, mix565(rgb565(0x8a, 0x2a, 0x30), sky, y / 60.0f));
+      for (int y = 52; y < LOG; y++) {  // the volcano
+        int half = (y - 52) * 3 / 2 + 12;
+        g.hline(CENTER - half, y, half * 2, rgb565(0x4a, 0x2a, 0x26));
+      }
+      g.fillRect(CENTER - 12, 52, 24, 6, rgb565(0xff, 0xc0, 0x30));
+      for (int i = 0; i < 3; i++) g.fillCircle(CENTER - 6 + i * 8, 40 - i * 10 - (int)(ms / 300 % 6), 7 + i * 2,
+                                               rgb565(0x8a, 0x80, 0x80));
+      g.line(CENTER - 6, 58, CENTER - 30, 110, 3, rgb565(0xff, 0x8a, 0x20));  // lava runs
+      g.line(CENTER + 6, 58, CENTER + 36, 120, 3, rgb565(0xff, 0x8a, 0x20));
+      for (int i = 0; i < 10; i++) {
+        int x = 20 + (i * 53) % 200, y = LOG - (int)((ms / 30 + i * 37) % 110);
+        g.fillRect(x, y, 2, 2, rgb565(0xff, 0xd0, 0x40));
+      }
+      drawLog(g, LOG, rgb565(0x3a, 0x2a, 0x2a));
+      return sky;
+    }
+    case 3: {  // SKY TREE: high up, clouds drift under and around the branch
+      uint16_t sky = rgb565(0x7c, 0xc4, 0xff);
+      frame(g, sky);
+      for (int i = 0; i < 5; i++) {
+        int x = (int)((i * 61 + ms / 60) % 300) - 30, y = 50 + (i * 23) % 60;
+        g.fillCircle(x, y, 12, C_WHITE);
+        g.fillCircle(x + 14, y - 5, 15, C_WHITE);
+        g.fillCircle(x + 30, y, 11, C_WHITE);
+      }
+      for (int i = 0; i < 4; i++) g.fillCircle(i * 80, 0, 34, rgb565(0x4a, 0x9a, 0x3a));  // leaves above
+      drawLog(g, LOG, rgb565(0xe8, 0xf4, 0xff));
+      for (int i = 0; i < 6; i++) g.fillCircle(i * 48 - 10, LOG + 40, 20, C_WHITE);  // a sea of cloud below
+      return sky;
+    }
+    default: {  // KING'S LOG: night, stars and the moon, a golden log
+      uint16_t sky = rgb565(0x2a, 0x22, 0x4a);
+      frame(g, sky);
+      for (int i = 0; i < 24; i++) {
+        int x = 20 + (i * 71) % 200, y = 20 + (i * 37) % 110;
+        bool tw = ((ms / 400) + i) % 5 == 0;
+        g.fillRect(x, y, tw ? 3 : 2, tw ? 3 : 2, tw ? C_GOLD : C_WHITE);
+      }
+      g.fillCircle(176, 50, 20, rgb565(0xff, 0xf2, 0xc0));
+      g.fillCircle(186, 44, 18, sky);  // crescent
+      for (int i = 0; i < 4; i++) g.fillRect(16 + i * 60, LOG - 30, 6, 30, rgb565(0x4a, 0x3a, 0x6a));  // torches
+      for (int i = 0; i < 4; i++) g.fillCircle(19 + i * 60, LOG - 34 + (int)((ms / 120 + i) % 3), 5, rgb565(0xff, 0x9a, 0x30));
+      drawLog(g, LOG, rgb565(0x3a, 0x2a, 0x52), true);
+      return sky;
+    }
   }
 }
 
@@ -1988,11 +2149,15 @@ void App::drawBattle(Gfx &g) {
   }
   float ZOOM = 100.0f / (bigMm * 62.0f / 172.0f);
   if (ZOOM > 2.2f) ZOOM = 2.2f;
-  frame(g, C_LEAF);
-  // leafy background
-  static const int16_t bush[][3] = {{30, 110, 22}, {70, 100, 18}, {120, 96, 24}, {170, 102, 20}, {212, 112, 22}};
-  for (auto &b : bush) g.fillCircle(b[0], b[1], b[2], C_LEAF2);
-  drawLog(g, LOG);
+  if (story >= 0) {
+    drawChapterBg(g, story / 10, LOG, ms);  // each story chapter has its own scenery
+  } else {
+    frame(g, C_LEAF);
+    // leafy background
+    static const int16_t bush[][3] = {{30, 110, 22}, {70, 100, 18}, {120, 96, 24}, {170, 102, 20}, {212, 112, 22}};
+    for (auto &b : bush) g.fillCircle(b[0], b[1], b[2], C_LEAF2);
+    drawLog(g, LOG);
+  }
 
   int opp = 1 - mySide;
   bool playing = evShown > 0 && evShown <= bt.evN;  // show who was fighting this round
@@ -2524,15 +2689,36 @@ void App::drawStory(Gfx &g) {
     snprintf(buf, sizeof(buf), "CLEARED %d", c);
   else snprintf(buf, sizeof(buf), "CLEARED %d  3RD = SKILL!", c);
   g.text(CENTER, 172, buf, C_DIM, 1, MIDDLE);
-  if (rk < storyRankNeed(s)) {
-    snprintf(buf, sizeof(buf), "NEED %s RANK", RANK_NAME[storyRankNeed(s)]);
+  uint8_t ready[SLOTS];
+  int n2 = readyAdults(w, ready), best = 0;
+  for (int i = 0; i < n2; i++) best = levelOf(w, ready[i]) > best ? levelOf(w, ready[i]) : best;
+  bool replay = s < w.storyDone;
+  if (best < storyLvNeed(s)) {
+    snprintf(buf, sizeof(buf), "NEED LV.%d (YOU LV.%d)", storyLvNeed(s), best);
     g.text(CENTER, 188, buf, C_RED, 1, MIDDLE);
+  } else if (replay) {
+    int left = replaysLeft(w, s, p.now());
+    snprintf(buf, sizeof(buf), "REPLAYS TODAY %d/%d", left, REPLAYS_PER_DAY);
+    g.text(CENTER, 188, buf, left ? C_GOLD : C_RED, 1, MIDDLE);
   } else {
     snprintf(buf, sizeof(buf), "WIN: +%d", storyCoins(s));
     g.text(CENTER - 4, 188, buf, C_GOLD, 1, MIDDLE);
     drawIcon(g, IC_COIN, CENTER + 38, 191, 1);
   }
   g.text(CENTER, 206, "A:NEXT B:FIGHT C:BACK", C_DIM, 1, MIDDLE);
+  if (page == 1) {  // a replay: fight it yourself, or let it fight on its own
+    g.roundRect(30, 70, 180, 100, 14, C_PANEL);
+    const char *opt[2] = {"FIGHT", "AUTO"};
+    const Icon oi[2] = {IC_ARENA, IC_PLAY};
+    for (int i = 0; i < 2; i++) {
+      int x = CENTER - 42 + i * 84;
+      if (stChoice == i) g.roundRect(x - 36, 80, 72, 70, 10, C_GOLD);
+      g.roundRect(x - 34, 82, 68, 66, 9, C_BG);
+      drawIcon(g, oi[i], x, 104, 2);
+      g.text(x, 132, opt[i], stChoice == i ? C_GOLD : C_TEXT, 1, MIDDLE);
+    }
+    g.text(CENTER, 156, stChoice ? "IT FIGHTS ON ITS OWN" : "YOU PRESS THE MOVES", C_DIM, 1, MIDDLE);
+  }
 }
 
 void App::drawSkills(Gfx &g) {

@@ -31,6 +31,18 @@ Fighter fighterFromBeetle(const Beetle &be, int8_t slot, uint8_t el) {
   return f;
 }
 
+void applyLevel(Fighter &f, int lv) {
+  float m = levelMult(lv);
+  auto up = [&](uint8_t v) { return (uint8_t)(v * m > 255 ? 255 : v * m); };
+  float hpFrac = f.maxHp > 0 ? (float)f.hp / f.maxHp : 1;
+  f.maxHp = (int16_t)(f.maxHp * m);
+  f.hp = (int16_t)(f.maxHp * hpFrac);
+  if (f.hp < 1) f.hp = 1;
+  f.atk = up(f.atk);
+  f.def = up(f.def);
+  f.spd = up(f.spd);
+}
+
 FighterWire wireFromFighter(const Fighter &f) {
   FighterWire w;
   w.species = f.species;

@@ -90,6 +90,11 @@ static void ownEquipped(World &w) {
 bool worldLoad(World &w, uint32_t n) {
   bool ok = false;
   if (w.magic == SAVE_MAGIC && n == sizeof(World)) return true;
+  if (w.magic == SAVE_MAGIC_V8 && n == offsetof(World, lv)) {
+    memset((uint8_t *)&w + n, 0, sizeof(World) - n);
+    w.magic = SAVE_MAGIC;
+    return true;
+  }
   if (w.magic == SAVE_MAGIC_V7 && n == offsetof(World, storyOwned)) {
     memset((uint8_t *)&w + n, 0, sizeof(World) - n);
     w.magic = SAVE_MAGIC;
@@ -143,6 +148,38 @@ void placeEgg(World &w, int i, uint8_t species, uint8_t el, uint8_t nameIdx, uin
   memset(&w.ext[i], 0, sizeof(w.ext[i]));
   slotNew(w, i, rnd);
   w.ext2[i].el = (uint8_t)(el % EL_COUNT + 1);
+  w.lv[i] = 1;
+  w.exp[i] = 0;
+}
+
+int addExp(World &w, int i, int n) {
+  if (w.slot[i].stage != ADULT || n <= 0) return 0;
+  int lv = levelOf(w, i), got = 0;
+  int e = w.exp[i] + n;
+  while (lv < LV_MAX && e >= expNeed(lv)) {
+    e -= expNeed(lv);
+    lv++;
+    got++;
+  }
+  if (lv >= LV_MAX) e = 0;
+  w.lv[i] = (uint8_t)lv;
+  w.exp[i] = (uint16_t)(e > 65535 ? 65535 : e);
+  return got;
+}
+
+int replaysLeft(const World &w, int s, uint32_t now) {
+  if (s < 0 || s >= STORY_STAGES) return 0;
+  if (w.replayDay != now / DAY) return REPLAYS_PER_DAY;
+  return w.replays[s] >= REPLAYS_PER_DAY ? 0 : REPLAYS_PER_DAY - w.replays[s];
+}
+
+void useReplay(World &w, int s, uint32_t now) {
+  if (s < 0 || s >= STORY_STAGES) return;
+  if (w.replayDay != now / DAY) {
+    w.replayDay = now / DAY;
+    memset(w.replays, 0, sizeof(w.replays));
+  }
+  if (w.replays[s] < 255) w.replays[s]++;
 }
 
 int hatchEggs(World &w, uint32_t now) {
@@ -569,6 +606,8 @@ void archiveDead(World &w, int i) {
     memset(&w.slot[i], 0, sizeof(Beetle));
     memset(&w.ext[i], 0, sizeof(w.ext[i]));
     memset(&w.ext2[i], 0, sizeof(w.ext2[i]));
+    w.lv[i] = 0;
+    w.exp[i] = 0;
   }
 }
 

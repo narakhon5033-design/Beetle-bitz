@@ -58,7 +58,8 @@ struct BookEntry {
 
 constexpr int SLOTS = 4;
 constexpr int BOOK_MAX = 48;
-constexpr uint32_t SAVE_MAGIC = 0xBEE71E08;
+constexpr uint32_t SAVE_MAGIC = 0xBEE71E09;
+constexpr uint32_t SAVE_MAGIC_V8 = 0xBEE71E08;  // before levels and story replays
 constexpr uint32_t SAVE_MAGIC_V7 = 0xBEE71E07;  // before story mode and ranks
 constexpr uint32_t SAVE_MAGIC_V6 = 0xBEE71E06;  // before coins and the skill shop
 constexpr uint32_t SAVE_MAGIC_V5 = 0xBEE71E05;  // before eggs, the dungeon and tank clocks
@@ -134,7 +135,21 @@ struct World {
   uint8_t storyClears[50];
   uint8_t storyGot[50]; // which of the stage's three drops it has given (bits)
   uint32_t rankPts;
+  // Added in version 9.
+  uint8_t lv[SLOTS];       // adult level (0 = 1)
+  uint16_t exp[SLOTS];     // exp toward the next level
+  uint32_t replayDay;      // day the replay counts below are for
+  uint8_t replays[50];     // replays of a cleared story stage that day
 };
+
+// ---- levels: adults earn exp from training, fights and the dungeon ----
+constexpr int LV_MAX = 50;
+inline int levelOf(const World &w, int i) { return w.lv[i] ? w.lv[i] : 1; }
+inline int expNeed(int lv) { return 10 + lv * 4; }
+// Adds exp to the adult in slot i. Returns the levels gained.
+int addExp(World &w, int i, int n);
+// Stats grow 0.6% a level (+29% at level 50).
+inline float levelMult(int lv) { return 1.0f + (lv - 1) * 0.006f; }
 
 inline bool skillOwned(const World &w, uint8_t id) {
   return id < SK_ST0 ? (w.skillsOwned >> id) & 1 : (w.storyOwned >> (id - SK_ST0)) & 1;
@@ -194,6 +209,12 @@ int storyRate(const World &w, int s, int k);
 // Prizes for clearing stage s (coins are counted apart).
 Loot storyLoot(World &w, int s, uint32_t rnd);
 int storyCoins(int s);
+// A story stage needs a beetle of at least that level (stage 13: Lv.13).
+inline int storyLvNeed(int s) { return s + 1; }
+// Cleared stages can be played again three times a day each.
+constexpr int REPLAYS_PER_DAY = 3;
+int replaysLeft(const World &w, int s, uint32_t now);
+void useReplay(World &w, int s, uint32_t now);
 
 // ---- rank: points from every win (and a little for a loss) ----
 constexpr int RANKS = 8;
