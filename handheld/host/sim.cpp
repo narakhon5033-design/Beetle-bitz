@@ -275,8 +275,11 @@ static void testLinkBattle() {
   while ((A.scene == SC_BATTLE || A.scene == SC_LINK_WAIT || B.scene == SC_BATTLE || B.scene == SC_LINK_WAIT) &&
          steps < 20000) {
     ms += 33;
-    uint8_t ba = (steps % 37 == 5) ? BTN_B : 0;
-    uint8_t bb = (steps % 41 == 9) ? BTN_B : 0;
+    // both players press random buttons: fast enough to win the tapping
+    // rounds, a lucky guess sometimes in the others
+    static const uint8_t K[3] = {BTN_A, BTN_B, BTN_C};
+    uint8_t ba = (steps % 4 == 1) ? K[(steps / 4 * 7) % 3] : 0;
+    uint8_t bb = (steps % 5 == 2) ? K[(steps / 5 * 5 + 1) % 3] : 0;
     A.update(ms, ba);
     B.update(ms, bb);
     if (!shotTaken && A.scene == SC_BATTLE && steps > 30) {
@@ -352,19 +355,41 @@ static void screenshots() {
   press(a, p, ms, BTN_B);
   shot(a, "11_arena");
   press(a, p, ms, BTN_B);
-  for (int i = 0; i < 10; i++) {
-    p.shakes += 2;  // somebody shaking the device
-    press(a, p, ms, 0);
+  // the four challenges
+  a.forceChallenge(0);  // SHAKE
+  for (int i = 0; i < 8; i++) {
+    p.shakes += 1;  // somebody shaking the device
+    press(a, p, ms, 0, 2);
   }
-  shot(a, "12_arena_charge");
-  for (int i = 0; i < 20; i++) press(a, p, ms, 0);  // charge time runs out
-  shot(a, "12_arena_reel");
-  press(a, p, ms, BTN_B, 1);
-  press(a, p, ms, 0, 40);  // first hit, mid-move
+  shot(a, "12_fight_shake");
+  a.forceChallenge(1);  // TAP FAST
+  for (int i = 0; i < 7; i++) press(a, p, ms, BTN_B, 2);
+  shot(a, "12_fight_tap");
+  a.forceChallenge(2);  // PRESS IN ORDER
+  press(a, p, ms, 0, 20);
+  shot(a, "12_fight_order");
+  a.forceChallenge(3);  // ROCK PAPER SCISSORS
+  shot(a, "12_fight_rps");
+  press(a, p, ms, BTN_A, 1);  // rock
+  shot(a, "12_fight_rps_pick");
+  press(a, p, ms, 0, 20);
+  shot(a, "12_fight_rps_result");
+  // too slow: the 3 second bar runs out and the attack misses
+  a.forceChallenge(1);
+  press(a, p, ms, 0, 95);
+  shot(a, "12_fight_miss");
+  int guard = 0;
+  while (a.inChallenge() && guard++ < 200) press(a, p, ms, 0, 1);
+  CHECK(!a.inChallenge(), "a missed challenge moves on");
+  a.forceChallenge(1);
+  for (int i = 0; i < 16; i++) press(a, p, ms, BTN_C, 1);
+  shot(a, "12_fight_hit");
+  press(a, p, ms, 0, 40);  // the attack, mid-move
   shot(a, "12_arena_hit");
   // play the fight out
-  int guard = 0;
-  while (a.scene == SC_BATTLE && guard++ < 6000) press(a, p, ms, guard % 25 == 0 ? BTN_B : 0, 1);
+  guard = 0;
+  static const uint8_t K[3] = {BTN_A, BTN_B, BTN_C};
+  while (a.scene == SC_BATTLE && guard++ < 20000) press(a, p, ms, guard % 3 == 0 ? K[guard / 3 % 3] : 0, 1);
   shot(a, "13_arena_end");
   press(a, p, ms, 0, 40);
   press(a, p, ms, BTN_C);
@@ -623,7 +648,8 @@ static void recordFights(const char *dir) {
     while (a.scene == SC_BATTLE && hits < 7 && guard++ < 20000) {
       ms += 33;
       p.shakes += (guard % 3 == 0);
-      a.update(ms, guard % 30 == 0 ? BTN_B : 0);
+      static const uint8_t K[3] = {BTN_A, BTN_B, BTN_C};
+      a.update(ms, guard % 4 == 0 ? K[guard / 4 % 3] : 0);
       bool now = a.showingHit();
       if (now && !was) hits++;
       if (now && guard % 2 == 0) {

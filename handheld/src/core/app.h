@@ -59,16 +59,29 @@ class App {
   bool linked = false, host = false, wireless = true;
   uint8_t mySide = 0, league = 0;
   bool practice = false;  // practice fights: easiest league, never fatal
-  Symbol reel[REEL];
-  float reelPos = 0;
-  bool spinning = false, havePick[2] = {false, false};
+  bool havePick[2] = {false, false};
   Symbol pick[2];
-  // shake-to-charge before each spin
-  bool charge = false;
-  uint32_t chargeAt = 0;
-  uint16_t shakeBase = 0;
-  uint8_t taps = 0;
   uint8_t power[2] = {0, 0};
+  // Each round a random challenge decides if my attack lands:
+  //   SHAKE  shake the device until the meter is full
+  //   MASH   press buttons as fast as you can
+  //   ORDER  press the shown A/B/C buttons in order (a wrong one misses)
+  //   RPS    rock (A), paper (B), scissors (C) against the rival, no timer
+  // The first three have 3 seconds, shown only as a shrinking bar.
+  enum Challenge : uint8_t { CH_SHAKE, CH_MASH, CH_ORDER, CH_RPS, CH_COUNT };
+  Challenge chal = CH_SHAKE;
+  bool inChal = false;
+  uint8_t chalRes = 0;     // 0 playing, 1 done (hit / hand picked), 2 failed
+  uint32_t chalAt = 0, resAt = 0;
+  uint16_t shakeBase = 0;
+  uint8_t fill = 0;        // shake / mash meter 0..100
+  uint8_t mashN = 0, mashGoal = 12;
+  uint8_t seq[4], seqN = 4, seqPos = 0;
+  uint8_t hand[2] = {0, 0};  // rock 0, paper 1, scissors 2
+  uint8_t myQ = 0;         // how well the challenge went, 0..100
+  uint32_t fightSeed = 0;
+  void endChallenge(bool ok);
+  void submitPick();
   uint8_t evShown = 0;
   uint32_t evAt = 0;
   uint32_t battleSeed = 0;
@@ -112,6 +125,12 @@ class App {
  public:
   // true while a hit is being animated (used by the desktop demo recorder)
   bool showingHit() const { return scene == SC_BATTLE && evShown > 0 && evShown <= bt.evN; }
+  // desktop tests: restart this round's challenge as a given kind
+  void forceChallenge(uint8_t c) {
+    nextBattleRound();
+    chal = (Challenge)(c % CH_COUNT);
+  }
+  bool inChallenge() const { return scene == SC_BATTLE && inChal; }
 
  private:
   void go(Scene s);

@@ -25,10 +25,11 @@ static const char *const LEAGUE_NAME[5] = {"VILLAGE", "MARKET", "JUNGLE", "NORTH
 // ---- link packets: [0xB7, type, round, len, data..., checksum] ----
 enum : uint8_t { PK_HELLO = 1, PK_PICK = 2 };
 constexpr uint8_t PK_START = 0xB7;
-// shake-to-charge: 3 s window, each switch pulse or A tap adds power (max 100)
+// battle challenges: 3 s each (rock-paper-scissors has no time limit)
 constexpr uint32_t CHARGE_MS = 3000;
-constexpr int SHAKE_PER_PULSE = 3;
-constexpr int TAP_POWER = 7;
+constexpr int SHAKE_PER_PULSE = 5;    // 20 shake pulses fill the meter
+constexpr uint8_t RPS_BASE = 100;     // PICK packets carry 100 + hand in RPS rounds
+constexpr uint32_t RESULT_MS = 550;   // HIT / MISS flash before the attack
 constexpr uint32_t EVENT_MS = 900;
 // mini game
 constexpr uint32_t GAME_MS = 30000;
@@ -500,6 +501,7 @@ void App::startBattle(bool isLink, bool isHost, uint32_t seed, const FighterWire
   linked = isLink;
   mySide = isLink && !isHost ? 1 : 0;
   battleStart(bt, seed);
+  fightSeed = seed;
   uint8_t ready[SLOTS];
   readyAdults(w, ready);
   for (int i = 0; i < TEAM; i++) bt.t[mySide][i] = fighterFromBeetle(w.slot[ready[i]], ready[i]);
@@ -513,64 +515,143 @@ void App::startBattle(bool isLink, bool isHost, uint32_t seed, const FighterWire
 }
 
 void App::nextBattleRound() {
-  makeReel(bt.t[mySide][bt.act[mySide]], reel);
-  reelPos = (float)(p.random32() % REEL);
-  // first a few seconds of shaking to charge power, then the reel spins
-  charge = true;
-  chargeAt = ms;
+  // pick this round's challenge from the shared seed, so linked devices agree
+  uint32_t h = (fightSeed ^ ((uint32_t)(bt.round + 1) * 2654435761u)) * 2246822519u;
+  h ^= h >> 15;
+  chal = (Challenge)(h % CH_COUNT);
+  const Fighter &me = bt.t[mySide][bt.act[mySide]];
+  inChal = true;
+  chalRes = 0;
+  chalAt = ms;
   shakeBase = p.shakeCount();
-  taps = 0;
+  fill = 0;
+  mashN = 0;
+  // faster beetles get it a little easier
+  mashGoal = (uint8_t)(me.spd >= 24 ? 10 : me.spd >= 18 ? 12 : 14);
+  seqN = me.spd >= 22 ? 3 : 4;
+  seqPos = 0;
+  for (int i = 0; i < seqN; i++) seq[i] = (uint8_t)(p.random32() % 3);
+  myQ = 0;
   power[0] = power[1] = 0;
-  spinning = false;
   havePick[0] = havePick[1] = false;
   bt.evN = 0;
   evShown = 0;
 }
 
-void App::updateBattle(uint8_t pressed) {
-  if (linked) linkPoll();
-  if (scene != SC_BATTLE) return;
-  const Fighter &me = bt.t[mySide][bt.act[mySide]];
-  if (charge) {
-    if ((pressed & BTN_A) && taps < 255) taps++;
-    int v = (uint16_t)(p.shakeCount() - shakeBase) * SHAKE_PER_PULSE + taps * TAP_POWER;
-    uint8_t before = power[mySide];
-    power[mySide] = v > 100 ? 100 : (uint8_t)v;
-    if (power[mySide] / 25 != before / 25) tone(600 + power[mySide] * 8, 25);
-    // B skips ahead; otherwise the charge ends on its own
-    if ((pressed & BTN_B) || ms - chargeAt >= CHARGE_MS) {
-      charge = false;
-      spinning = true;
+void App::endChallenge(bool ok) {
+  chalRes = ok ? 1 : 2;
+  resAt = ms;
+  if (chal != CH_RPS) {
+    uint32_t el = ms - chalAt;
+    myQ = ok ? (uint8_t)(100 - (el > CHARGE_MS ? CHARGE_MS : el) * 50 / CHARGE_MS) : 0;
+    tone(ok ? 1900 : 260, ok ? 90 : 160);
+  }
+}
+
+static Symbol symFor(bool ok, uint8_t q) {
+  if (!ok) return S_MISS;
+  return q >= 85 ? S_SPECIAL : q >= 65 ? S_GRAB : S_TACKLE;
+}
+
+// Who wins rock-paper-scissors: 0 tie, 1 side 0, 2 side 1.
+static int rpsWinner(uint8_t h0, uint8_t h1) {
+  if (h0 == h1) return 0;
+  return (h0 == 0 && h1 == 2) || (h0 == 2 && h1 == 1) || (h0 == 1 && h1 == 0) ? 1 : 2;
+}
+
+void App::submitPick() {
+  inChal = false;
+  int opp = 1 - mySide;
+  if (chal == CH_RPS) {
+    havePick[mySide] = true;
+    if (!linked) {
+      hand[opp] = (uint8_t)(p.random32() % 3);
+      havePick[opp] = true;
+    } else {
+      lastPickRound = bt.round + 1;
+      lastPickSym = (Symbol)(RPS_BASE + hand[mySide]);
+      lastPickPow = 0;
+      uint8_t d[2] = {(uint8_t)lastPickSym, 0};
+      linkSend(PK_PICK, (uint8_t)lastPickRound, d, 2);
     }
     return;
   }
-  if (spinning) {
-    reelPos += reelSpeed(me) / 30.0f;
-    if (reelPos >= REEL) reelPos -= REEL;
-    if (pressed & BTN_B) {
-      spinning = false;
-      Symbol s = reel[((int)(reelPos + 0.5f)) % REEL];
-      pick[mySide] = s;
-      havePick[mySide] = true;
-      tone(1200, 40);
-      if (!linked) {
-        // CPU stops its own reel at a random cell
-        Symbol cr[REEL];
-        makeReel(bt.t[1 - mySide][bt.act[1 - mySide]], cr);
-        pick[1 - mySide] = cr[p.random32() % REEL];
-        havePick[1 - mySide] = true;
-        // CPU handlers shake harder in higher leagues
-        int cap = 30 + league * 15;
-        power[1 - mySide] = (uint8_t)(p.random32() % (cap > 100 ? 101 : cap + 1));
-      } else {
-        lastPickRound = bt.round + 1;
-        lastPickSym = s;
-        lastPickPow = power[mySide];
-        uint8_t d[2] = {(uint8_t)s, lastPickPow};
-        linkSend(PK_PICK, (uint8_t)lastPickRound, d, 2);
+  pick[mySide] = symFor(chalRes == 1, myQ);
+  power[mySide] = myQ;
+  havePick[mySide] = true;
+  if (!linked) {
+    // the CPU handler gets better in higher leagues
+    int okChance = 45 + league * 10;
+    bool ok = (int)(p.random32() % 100) < okChance;
+    uint8_t q = (uint8_t)(50 + p.random32() % 51);
+    pick[opp] = symFor(ok, q);
+    power[opp] = ok ? q : 0;
+    havePick[opp] = true;
+  } else {
+    lastPickRound = bt.round + 1;
+    lastPickSym = pick[mySide];
+    lastPickPow = power[mySide];
+    uint8_t d[2] = {(uint8_t)lastPickSym, lastPickPow};
+    linkSend(PK_PICK, (uint8_t)lastPickRound, d, 2);
+  }
+}
+
+void App::updateBattle(uint8_t pressed) {
+  if (linked) linkPoll();
+  if (scene != SC_BATTLE) return;
+  if (inChal) {
+    uint8_t btn = pressed & BTN_A ? 0 : pressed & BTN_B ? 1 : pressed & BTN_C ? 2 : 255;
+    if (chalRes == 0) {
+      uint32_t el = ms - chalAt;
+      switch (chal) {
+        case CH_SHAKE: {
+          int v = (uint16_t)(p.shakeCount() - shakeBase) * SHAKE_PER_PULSE;
+          uint8_t before = fill;
+          fill = v > 100 ? 100 : (uint8_t)v;
+          if (fill / 25 != before / 25) tone(600 + fill * 8, 25);
+          if (fill >= 100) endChallenge(true);
+          break;
+        }
+        case CH_MASH:
+          if (btn != 255) {
+            mashN++;
+            fill = (uint8_t)(mashN * 100 / mashGoal > 100 ? 100 : mashN * 100 / mashGoal);
+            if (mashN >= mashGoal) endChallenge(true);
+          }
+          break;
+        case CH_ORDER:
+          if (btn != 255) {
+            if (btn == seq[seqPos]) {
+              if (++seqPos >= seqN) endChallenge(true);
+            } else {
+              endChallenge(false);  // a wrong button misses at once
+            }
+          }
+          break;
+        case CH_RPS:
+          if (btn != 255) {
+            hand[mySide] = btn;
+            chalRes = 1;
+            resAt = ms;
+          }
+          break;
+        default:
+          break;
       }
+      if (chalRes == 0 && chal != CH_RPS && el >= CHARGE_MS) endChallenge(false);  // too slow
+    } else if (ms - resAt >= (chal == CH_RPS ? 200 : RESULT_MS)) {
+      submitPick();
     }
     return;
+  }
+  if (havePick[0] && havePick[1] && chal == CH_RPS && bt.evN == 0 && evShown == 0) {
+    // the winner's attack lands, the loser's misses; a tie is a clash
+    int wnr = rpsWinner(hand[0], hand[1]);
+    pick[0] = wnr == 2 ? S_MISS : wnr == 1 ? S_GRAB : S_TACKLE;
+    pick[1] = wnr == 1 ? S_MISS : wnr == 2 ? S_GRAB : S_TACKLE;
+    power[0] = wnr == 1 ? 60 : 0;
+    power[1] = wnr == 2 ? 60 : 0;
+    if (wnr) tone(wnr - 1 == mySide ? 1900 : 260, 120);
   }
   if (havePick[0] && havePick[1] && bt.evN == 0 && evShown == 0) {
     battleRound(bt, pick[0], pick[1], power[0], power[1]);
@@ -708,7 +789,10 @@ void App::onPacket(uint8_t type, uint8_t round, const uint8_t *data, uint8_t n) 
     }
   } else if (type == PK_PICK && n == 2 && scene == SC_BATTLE) {
     uint8_t want = (uint8_t)(bt.round + 1);
-    if (round == want && !havePick[1 - mySide] && data[0] < S_COUNT) {
+    if (round == want && !havePick[1 - mySide] && data[0] >= RPS_BASE && data[0] < RPS_BASE + 3) {
+      hand[1 - mySide] = (uint8_t)(data[0] - RPS_BASE);  // their rock / paper / scissors
+      havePick[1 - mySide] = true;
+    } else if (round == want && !havePick[1 - mySide] && data[0] < S_COUNT) {
       pick[1 - mySide] = (Symbol)data[0];
       power[1 - mySide] = data[1] > 100 ? 100 : data[1];
       havePick[1 - mySide] = true;
@@ -1402,10 +1486,9 @@ void App::drawBattle(Gfx &g) {
     else fightPose(STYLE[att.species], landed, t, pe, pm, impact);
   }
   int f = (ms / 400) & 1;
-  bool meCharging = charge;
-  if (meCharging) {  // glow grows with the charged power
-    int r = 10 + power[mySide] / 3;
-    g.fillCircle(CENTER - 40, LOG - 14, r, mix565(C_LEAF, C_GOLD, 0.35f + power[mySide] / 250.0f));
+  if (inChal && (chal == CH_SHAKE || chal == CH_MASH) && fill > 0) {  // glow grows with the meter
+    int r = 10 + fill / 3;
+    g.fillCircle(CENTER - 40, LOG - 14, r, mix565(C_LEAF, C_GOLD, 0.35f + fill / 250.0f));
   }
   // my beetle on the left facing right, rival on the right facing left;
   // horn tips overlap a little so they look locked together
@@ -1443,33 +1526,57 @@ void App::drawBattle(Gfx &g) {
     g.fillCircle(188 - i * 8, 46, 2, b.hp > 0 ? EL_COLOR[SPECIES[b.species].el] : C_BG);
   }
 
-  // bottom panel: charge / reel / move name
+  // bottom panel: this round's challenge, then the move name
+  if (inChal) {
+    g.roundRect(26, 158, 188, 64, 12, C_PANEL);
+    static const Icon CI[CH_COUNT] = {IC_SHAKE, IC_TAP, IC_PRACTICE, IC_ROCK};
+    static const char *const CT[CH_COUNT] = {"SHAKE!", "TAP FAST!", "PRESS IN ORDER", "ROCK PAPER SCISSORS"};
+    bool blink = (ms / 200) & 1;
+    if (chal != CH_RPS) {
+      int jig = chal == CH_SHAKE && chalRes == 0 ? (blink ? 2 : -2) : 0;
+      drawIcon(g, CI[chal], 48 + jig, 186, 2);
+      g.text(CENTER + 10, 170, CT[chal], blink && chalRes == 0 ? C_GOLD : C_TEXT, 1, MIDDLE);
+      // time left: only a shrinking bar, no number
+      float left = chalRes ? 0 : 1 - (float)(ms - chalAt) / CHARGE_MS;
+      g.bar(44, 212, 152, 4, left, left < 0.34f ? C_RED : C_GOLD, C_BG);
+    }
+    if (chal == CH_SHAKE || chal == CH_MASH) {
+      g.bar(72, 188, 120, 10, fill / 100.0f, C_GREEN, C_BG);
+    } else if (chal == CH_ORDER) {
+      for (int i = 0; i < seqN; i++) {
+        int x = CENTER + 14 - (seqN - 1) * 15 + i * 30;
+        bool done = i < seqPos, now = i == seqPos && chalRes == 0;
+        g.fillCircle(x, 194, 11, done ? C_GREEN : now ? C_GOLD : rgb565(0xdc, 0xd2, 0xbc));
+        static const char *const K[3] = {"A", "B", "C"};
+        g.text(x, 190, K[seq[i]], C_INK, 1, MIDDLE);
+      }
+    } else {  // rock (A), paper (B), scissors (C)
+      g.text(CENTER, 164, CT[CH_RPS], C_TEXT, 1, MIDDLE);
+      static const Icon H[3] = {IC_ROCK, IC_PAPER, IC_SCISSORS};
+      static const char *const K[3] = {"A", "B", "C"};
+      for (int i = 0; i < 3; i++) {
+        int x = CENTER - 56 + i * 56;
+        bool picked = chalRes && hand[mySide] == i;
+        if (picked) g.roundRect(x - 22, 175, 44, 42, 8, C_GOLD);
+        drawIcon(g, H[i], x, 192, 2);
+        g.text(x, 210, K[i], picked ? C_INK : C_DIM, 1, MIDDLE);
+      }
+    }
+    if (chalRes && chal != CH_RPS) {  // HIT or MISS
+      g.roundRect(CENTER - 44, 118, 88, 28, 8, chalRes == 1 ? C_GREEN : C_RED);
+      g.text(CENTER, 124, chalRes == 1 ? "HIT!" : "MISS!", C_WHITE, 2, MIDDLE);
+    }
+    return;
+  }
   g.roundRect(34, 186, 172, 32, 10, C_PANEL);
-  if (charge) {
-    bool blink = (ms / 250) & 1;
-    g.text(CENTER, 192, "SHAKE! SHAKE!", blink ? C_GOLD : C_TEXT, 1, MIDDLE);
-    g.bar(58, 205, 124, 6, power[mySide] / 100.0f, C_GOLD, C_BG);
-    char buf[16];
-    snprintf(buf, sizeof(buf), "POWER %d%%", power[mySide]);
-    g.text(CENTER, 66, buf, C_INK, 1, MIDDLE);
-  } else if (spinning) {
-    int c = (int)reelPos;
-    float fr = reelPos - c;
-    for (int k = -1; k <= 1; k++) {
-      Symbol s = reel[(c + k + REEL) % REEL];
-      int x = CENTER + (int)((k - fr) * 70);
-      if (x < 56 || x > 184) continue;
-      bool mid = fabsf(k - fr) < 0.5f;
-      g.text(x, mid ? 196 : 199, SYMBOL_NAME[s], mid ? SYMBOL_COLOR[s] : shade(SYMBOL_COLOR[s], 0.45f), mid ? 2 : 1,
-             MIDDLE);
-    }
-    g.fillRect(CENTER - 1, 189, 2, 3, C_TEXT);
-    if (power[mySide] > 0) {
-      char buf[16];
-      snprintf(buf, sizeof(buf), "POWER +%d%%", (int)(power[mySide] * SHAKE_BONUS + 0.5f));
-      g.text(CENTER, 66, buf, C_INK, 1, MIDDLE);
-    }
-  } else if (!(havePick[0] && havePick[1])) {
+  if (chal == CH_RPS && havePick[0] && havePick[1]) {  // show both hands over the fight
+    static const Icon H[3] = {IC_ROCK, IC_PAPER, IC_SCISSORS};
+    g.roundRect(CENTER - 52, 62, 104, 40, 10, C_PANEL);
+    drawIcon(g, H[hand[mySide]], CENTER - 26, 82, 2);
+    g.text(CENTER, 78, "VS", C_DIM, 1, MIDDLE);
+    drawIcon(g, H[hand[opp]], CENTER + 26, 82, 2);
+  }
+  if (!(havePick[0] && havePick[1])) {
     g.text(CENTER, 199, "WAITING...", C_DIM, 1, MIDDLE);
   } else if (ev) {
     const Fighter &att = bt.t[ev->side][bt.act[ev->side]];

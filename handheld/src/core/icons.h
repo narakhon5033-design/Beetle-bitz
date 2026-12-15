@@ -35,6 +35,11 @@ enum Icon : uint8_t {
   IC_IT_TIME,
   IC_STAR,
   IC_ANT,
+  IC_ROCK,
+  IC_PAPER,
+  IC_SCISSORS,
+  IC_SHAKE,
+  IC_TAP,
   IC_COUNT
 };
 
