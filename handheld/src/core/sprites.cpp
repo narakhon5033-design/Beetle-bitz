@@ -154,6 +154,23 @@ void beetleSprite(Px &p, uint8_t species, bool pupa, SpriteState st, int legPhas
 
 static uint16_t sideBuf[SIDE_W * SIDE_H];
 
+// Quadratic curve with a radius that tapers from r0 to r1: horns and jaws.
+static void curve(Px &p, float x0, float y0, float cx, float cy, float x1, float y1, float r0, float r1,
+                  uint16_t c) {
+  const int N = 24;
+  float px = x0, py = y0;
+  for (int i = 1; i <= N; i++) {
+    float t = (float)i / N, u = 1 - t;
+    float x = u * u * x0 + 2 * u * t * cx + t * t * x1;
+    float y = u * u * y0 + 2 * u * t * cy + t * t * y1;
+    p.stroke(px, py, x, y, r0 + (r1 - r0) * t, c);
+    px = x;
+    py = y;
+  }
+}
+
+// Side views, facing right, feet at y ~ 45. Each species is drawn from its
+// real profile: the shape of the horns or jaws is what makes it recognisable.
 void sideSprite(Px &p, uint8_t species, SpriteState st, int legPhase, float k) {
   p.clear();
   p.xform(30, 45, k);
@@ -164,20 +181,116 @@ void sideSprite(Px &p, uint8_t species, SpriteState st, int legPhase, float k) {
     ely = grey565(ely);
     horn = grey565(horn);
   }
-  uint16_t leg = shade(body, 1.2f);
-  int w = legPhase & 1;
-  // legs (far side darker, drawn first)
-  uint16_t legFar = shade(body, 0.9f);
-  p.stroke(22, 26 + 8, 14, 31 + w + 8, 0.7f, legFar);
-  p.stroke(14, 31 + w + 8, 10, 36 + 8, 0.6f, legFar);
-  p.stroke(36, 26 + 8, 42, 31 + 8, 0.7f, legFar);
-  p.stroke(42, 31 + 8, 46, 36 - w + 8, 0.6f, legFar);
-  // body
-  bool horned = s.horn;
-  float bx = 25, by = 22;
-  p.ell(bx, by + 8, 15, horned ? 9.5f : 8.0f, ely);
-  p.ell(bx - 3, by - 4 + 8, 8, 2.2f, shade(ely, 1.35f));            // shine
-  for (int x = 12; x < 39; x++) p.dot(x, by + 8 + (horned ? 6 : 5), shade(ely, 0.6f));  // wing edge
+  const bool rhino = s.horn;
+  const int w = legPhase & 1;
+  uint16_t leg = shade(body, 1.25f), legFar = shade(body, 0.85f);
+  uint16_t hornFar = shade(horn, 0.7f), hornHi = shade(horn, 1.5f);
+
+  // --- far-side legs
+  if (rhino) {
+    curve(p, 22, 34, 16, 36, 13, 39 + w, 0.8f, 0.6f, legFar);
+    p.stroke(13, 39 + w, 9, 45, 0.6f, legFar);
+    curve(p, 37, 34, 42, 36, 45, 40, 0.8f, 0.6f, legFar);
+    p.stroke(45, 40, 49, 45 - w, 0.6f, legFar);
+  } else {
+    curve(p, 22, 34, 15, 35, 11, 39 + w, 0.6f, 0.5f, legFar);
+    p.stroke(11, 39 + w, 6, 45, 0.5f, legFar);
+    curve(p, 37, 34, 44, 35, 48, 39, 0.6f, 0.5f, legFar);
+    p.stroke(48, 39, 53, 45 - w, 0.5f, legFar);
+  }
+
+  // --- body
+  float hx, hy;  // head centre
+  if (rhino) {
+    p.ell(25, 30, 15, 9.5f, ely);                         // domed wing covers
+    p.ell(21, 25, 8, 2.2f, shade(ely, 1.35f));            // shine
+    for (int x = 11; x < 39; x++) p.dot(x, 36 + (x - 25) * (x - 25) / 120.0f, shade(ely, 0.6f));
+    p.ell(41, 27, 6.8f, 7, body);                          // pronotum
+    p.ell(40, 23.5f, 2.6f, 1.4f, shade(body, 1.5f));
+    hx = 48; hy = 31;
+    p.ell(hx, hy, 3.8f, 3.2f, body);
+  } else {
+    p.ell(24, 31, 15.5f, 7, ely);                          // flatter stag body
+    p.ell(20, 27, 8, 1.6f, shade(ely, 1.35f));
+    for (int x = 10; x < 39; x++) p.dot(x, 36, shade(ely, 0.6f));
+    p.ell(40, 30, 5.6f, 4.8f, body);
+    p.ell(39, 27.5f, 2.2f, 1.1f, shade(body, 1.5f));
+    hx = 47; hy = 31;
+    p.ell(hx, hy, s.shape == SH_BULL ? 5.6f : 5.0f, s.shape == SH_BULL ? 4.0f : 3.6f, body);  // big stag head
+  }
+
+  // --- horns / jaws
+  switch (s.shape) {
+    case SH_FORK:  // Japanese rhino: tall head horn, forked twice at the tip; small forked chest horn
+      curve(p, 49, 29, 56, 27, 57, 15, 1.9f, 1.1f, horn);
+      curve(p, 57, 15, 57, 11, 53, 8, 1.0f, 0.6f, horn);
+      curve(p, 57, 15, 59, 11, 63, 10, 1.0f, 0.6f, horn);
+      p.stroke(53, 8, 51, 7, 0.5f, horn);
+      p.stroke(63, 10, 65, 8, 0.5f, horn);
+      curve(p, 44, 22, 47, 20, 49, 21, 0.9f, 0.5f, horn);
+      p.stroke(49, 21, 50, 19, 0.5f, horn);
+      p.stroke(53, 26, 55, 18, 0.5f, hornHi);
+      break;
+    case SH_TWIN:  // Thai kwang: upper and lower horns meet like a pincer, both forked
+      curve(p, 43, 22, 55, 16, 61, 23, 1.5f, 0.8f, horn);   // chest horn, arcing forward and down
+      p.stroke(61, 23, 63, 22, 0.5f, horn);
+      p.stroke(61, 23, 61, 25, 0.5f, horn);
+      curve(p, 50, 30, 58, 30, 60, 25, 1.4f, 0.7f, horn);   // head horn, curving up
+      p.stroke(60, 25, 62, 25, 0.5f, horn);
+      p.stroke(47, 19, 53, 17, 0.5f, hornHi);
+      break;
+    case SH_THREE:  // Caucasus: two long chest horns sweeping forward and down, head horn with a tooth
+      curve(p, 43, 22, 60, 10, 71, 28, 1.6f, 0.6f, hornFar);  // far chest horn
+      curve(p, 42, 22, 58, 12, 68, 29, 1.7f, 0.6f, horn);     // near chest horn
+      curve(p, 50, 29, 61, 29, 62, 16, 1.6f, 0.7f, horn);     // head horn
+      curve(p, 57, 27, 58, 24, 60, 23, 0.8f, 0.5f, horn);     // tooth on the head horn
+      p.stroke(46, 18, 56, 14, 0.5f, hornHi);
+      break;
+    case SH_LONG:  // Hercules: chest horn as long as the body, head horn curving up beneath it
+      curve(p, 43, 22, 64, 12, 92, 18, 1.8f, 0.9f, horn);
+      curve(p, 92, 18, 95, 20, 94, 24, 0.9f, 0.6f, horn);
+      for (int x = 54; x < 88; x += 2) p.dot(x, 18 + (x - 70) * (x - 70) / 300.0f, rgb565(0xc8, 0x8a, 0x4a));
+      curve(p, 50, 30, 66, 30, 76, 21, 1.4f, 0.8f, horn);
+      for (int x = 58; x < 72; x += 4) p.stroke(x, 28 - (x - 58) / 3.0f, x + 1, 26 - (x - 58) / 3.0f, 0.5f, horn);
+      p.stroke(48, 18, 62, 14, 0.5f, hornHi);
+      break;
+    case SH_TRIDENT:  // Neptune: lower head horn longest and longer than the body
+      curve(p, 50, 30, 76, 28, 96, 5, 1.6f, 0.6f, horn);
+      curve(p, 43, 22, 60, 13, 74, 19, 1.5f, 0.7f, horn);
+      curve(p, 45, 21, 47, 15, 51, 13, 0.9f, 0.5f, horn);  // short side spike
+      p.stroke(48, 18, 60, 15, 0.5f, hornHi);
+      break;
+    case SH_GIRAFFE:  // Giraffe stag: very long, slender, nearly straight jaws with small teeth
+      curve(p, 51, 30, 64, 29, 77, 32, 1.0f, 0.7f, hornFar);
+      curve(p, 51, 31, 65, 31, 79, 34, 1.2f, 0.8f, horn);
+      curve(p, 79, 34, 81, 33, 80, 30, 0.8f, 0.5f, horn);
+      for (int x = 58; x < 75; x += 5) p.stroke(x, 31, x + 1, 29.5f, 0.5f, horn);
+      p.stroke(55, 30, 70, 30.5f, 0.4f, hornHi);
+      break;
+    case SH_BULL:  // Black bull (Dorcus): broad head, short thick curved jaws with an inner tooth
+      curve(p, 51, 31, 57, 26, 61, 30, 2.0f, 1.0f, horn);
+      curve(p, 61, 30, 62, 32, 60, 33, 1.0f, 0.6f, horn);
+      curve(p, 55, 29, 56, 31, 55, 34, 0.9f, 0.5f, horn);  // inner tooth
+      break;
+    case SH_SAW:  // Saw stag: long jaws curving down with a saw-tooth inner edge
+      curve(p, 51, 30, 61, 22, 68, 33, 1.3f, 0.7f, horn);
+      for (int i = 0; i < 4; i++) {
+        float t = 0.35f + i * 0.15f, u = 1 - t;
+        float x = u * u * 51 + 2 * u * t * 61 + t * t * 68, y = u * u * 30 + 2 * u * t * 22 + t * t * 33;
+        p.stroke(x, y + 1, x - 0.5f, y + 2.5f, 0.5f, horn);
+      }
+      p.stroke(54, 27, 60, 25, 0.4f, hornHi);
+      break;
+    case SH_ANTLER:  // Sambar (Odontolabis): curved jaws with a branch, gold-edged wing covers
+      curve(p, 51, 30, 60, 23, 66, 29, 1.3f, 0.7f, horn);
+      curve(p, 58, 26, 60, 29, 59, 32, 0.8f, 0.5f, horn);
+      p.stroke(66, 29, 66, 31, 0.5f, horn);
+      break;
+  }
+  if (s.shape == SH_ANTLER) {  // golden band along the wing covers
+    uint16_t gold = st == SPR_DEAD ? grey565(rgb565(0xc4, 0x90, 0x2e)) : rgb565(0xc4, 0x90, 0x2e);
+    for (int x = 12; x < 38; x++) p.stroke(x, 33.5f, x + 1, 33.5f, 1.0f, gold);
+  }
   if (s.shape == SH_LONG) {  // Hercules: sparse black spots on olive-yellow
     static const float spots[][3] = {{14, 27, 1.0f}, {19, 24, 1.2f}, {24, 29, 1.3f}, {29, 25, 1.0f},
                                      {33, 30, 1.1f}, {20, 31, 0.9f}, {36, 25, 0.8f}, {28, 32, 0.8f},
@@ -185,85 +298,21 @@ void sideSprite(Px &p, uint8_t species, SpriteState st, int legPhase, float k) {
     uint16_t spot = st == SPR_DEAD ? rgb565(0x30, 0x30, 0x30) : rgb565(0x14, 0x10, 0x0c);
     for (auto &sp : spots) p.ell(sp[0], sp[1], sp[2], sp[2] * 0.9f, spot);
   }
-  float px_ = 41, py = horned ? 19 : 21;
-  p.ell(px_, py + 8, horned ? 6.5f : 5.5f, horned ? 6.5f : 5.0f, body);  // pronotum
-  p.ell(px_ - 1, py - 3 + 8, 2.5f, 1.3f, shade(body, 1.4f));
-  float hx = 48, hy = 23;
-  p.ell(hx, hy + 8, horned ? 3.8f : 4.8f, horned ? 3.2f : 3.6f, body);  // head
-  // near legs
-  p.stroke(20, 27 + 8, 16, 32 - w + 8, 0.8f, leg);
-  p.stroke(16, 32 - w + 8, 12, 37 + 8, 0.7f, leg);
-  p.stroke(30, 28 + 8, 30, 33 + w + 8, 0.8f, leg);
-  p.stroke(30, 33 + w + 8, 27, 37 + 8, 0.7f, leg);
-  p.stroke(40, 25 + 8, 45, 31 + w + 8, 0.8f, leg);
-  p.stroke(45, 31 + w + 8, 49, 37 + 8, 0.7f, leg);
-  // horns / jaws, pointing right
-  switch (s.shape) {
-    case SH_FORK:
-      p.stroke(50, 21 + 8, 55, 14 + 8, 1.4f, horn);
-      p.stroke(55, 14 + 8, 57, 7 + 8, 1.1f, horn);
-      p.stroke(57, 7 + 8, 55, 3 + 8, 0.8f, horn);
-      p.stroke(57, 7 + 8, 61, 4 + 8, 0.8f, horn);
-      p.stroke(44, 14 + 8, 47, 11 + 8, 0.8f, horn);
-      break;
-    case SH_TWIN:
-      p.stroke(44, 14 + 8, 52, 9 + 8, 1.3f, horn);
-      p.stroke(52, 9 + 8, 60, 7 + 8, 1.0f, horn);
-      p.stroke(60, 7 + 8, 62, 10 + 8, 0.7f, horn);
-      p.stroke(51, 22 + 8, 56, 17 + 8, 0.9f, horn);
-      break;
-    case SH_THREE:
-      p.stroke(43, 13 + 8, 50, 7 + 8, 1.3f, horn);
-      p.stroke(50, 7 + 8, 58, 5 + 8, 1.0f, horn);
-      p.stroke(58, 5 + 8, 60, 8 + 8, 0.7f, horn);
-      p.stroke(51, 21 + 8, 56, 14 + 8, 1.2f, horn);
-      p.stroke(56, 14 + 8, 58, 9 + 8, 0.9f, horn);
-      break;
-    case SH_LONG:
-      // the thoracic horn is about as long as the whole body
-      p.stroke(44, 22, 60, 15, 1.6f, horn);
-      p.stroke(60, 15, 80, 15, 1.3f, horn);
-      p.stroke(80, 15, 92, 19, 1.0f, horn);
-      p.stroke(92, 19, 93, 23, 0.7f, horn);
-      p.stroke(51, 31, 64, 27, 1.2f, horn);
-      p.stroke(64, 27, 74, 22, 0.9f, horn);
-      for (int x = 52; x < 88; x += 3) p.dot(x, 18, rgb565(0xc8, 0xa0, 0x60));  // hairy underside
-      break;
-    case SH_TRIDENT:
-      // lower (head) horn: longest, sweeping forward and up, longer than the body
-      p.stroke(51, 31, 66, 26, 1.3f, horn);
-      p.stroke(66, 26, 82, 18, 1.1f, horn);
-      p.stroke(82, 18, 94, 8, 0.9f, horn);
-      p.stroke(94, 8, 96, 4, 0.7f, horn);
-      // upper (thoracic) horn: shorter, curving down over the lower one
-      p.stroke(44, 21, 58, 15, 1.4f, horn);
-      p.stroke(58, 15, 70, 15, 1.0f, horn);
-      p.stroke(70, 15, 74, 19, 0.7f, horn);
-      p.stroke(46, 20, 50, 13, 0.8f, horn);  // side spike
-      break;
-    case SH_GIRAFFE:
-      p.stroke(52, 31, 72, 28, 1.1f, horn);  // jaws almost as long as the body
-      p.stroke(72, 28, 74, 32, 0.8f, horn);
-      p.dot(64, 30, horn);
-      break;
-    case SH_BULL:
-      p.stroke(52, 22 + 8, 57, 19 + 8, 1.7f, horn);
-      p.stroke(57, 19 + 8, 59, 23 + 8, 1.3f, horn);
-      break;
-    case SH_SAW:
-      p.stroke(52, 30, 60, 25, 1.2f, horn);
-      p.stroke(60, 25, 65, 30, 1.0f, horn);
-      p.dot(55, 22 + 8, horn);
-      p.dot(57, 21 + 8, horn);
-      break;
-    case SH_ANTLER:
-      p.stroke(52, 22 + 8, 58, 17 + 8, 1.1f, horn);
-      p.stroke(58, 17 + 8, 62, 20 + 8, 0.9f, horn);
-      p.stroke(56, 19 + 8, 58, 23 + 8, 0.8f, horn);
-      break;
+
+  // --- near-side legs (rhinos: stout, spiny front legs; stags: long and slim)
+  float lr = rhino ? 0.9f : 0.7f;
+  curve(p, 20, 35, 16, 37, 14, 40 - w, lr, lr * 0.8f, leg);
+  p.stroke(14, 40 - w, 11, 45, lr * 0.7f, leg);
+  curve(p, 30, 36, 31, 38, 31, 41 + w, lr, lr * 0.8f, leg);
+  p.stroke(31, 41 + w, 28, 45, lr * 0.7f, leg);
+  curve(p, 40, 32, 45, 35, 47, 39 + w, lr, lr * 0.8f, leg);
+  p.stroke(47, 39 + w, rhino ? 51.0f : 54.0f, 45, lr * 0.7f, leg);
+  if (rhino) {
+    p.dot(46, 37, leg);  // tibia spines
+    p.dot(48, 41, leg);
   }
-  if (species == 8) p.ell(40, 18 + 8, 1.6f, 1.6f, rgb565(0xc4, 0x90, 0x2e));
-  p.dot((int)hx + 1, (int)hy - 1 + 8, st == SPR_DEAD ? rgb565(0x60, 0x60, 0x60) : rgb565(0xff, 0xe0, 0x66));
+  if (s.shape == SH_ANTLER) p.ell(40, 26, 1.6f, 1.4f, rgb565(0xc4, 0x90, 0x2e));
+  p.dot(hx + 1.5f, hy - 1, st == SPR_DEAD ? rgb565(0x60, 0x60, 0x60) : rgb565(0xff, 0xe0, 0x66));
   p.outline(st == SPR_DEAD ? rgb565(0x18, 0x18, 0x18) : rgb565(0x0d, 0x08, 0x06));
 }
 
