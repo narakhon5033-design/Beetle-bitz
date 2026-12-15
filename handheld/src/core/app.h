@@ -46,7 +46,7 @@ class App {
   uint8_t alerts = 0;
 
   // training
-  uint8_t trainStat = 0, trainRound = 0, trainHits = 0, trainGain = 0;
+  uint8_t trainStat = 0, trainRound = 0, trainHits = 0, trainGain = 0, trainGain2 = 0;
   float trainPos = 0, trainDir = 1, trainZone = 0.5f, trainZoneW = 0.2f;
   uint32_t trainFlashUntil = 0;
   bool trainLastHit = false;
@@ -58,6 +58,7 @@ class App {
   Battle bt;
   bool linked = false, host = false, wireless = true;
   uint8_t mySide = 0, league = 0;
+  bool practice = false;  // practice fights: easiest league, never fatal
   Symbol reel[REEL];
   float reelPos = 0;
   bool spinning = false, havePick[2] = {false, false};
@@ -112,6 +113,9 @@ class App {
   void drawTank(Gfx &g);
   void drawTrain(Gfx &g);
   void drawList(Gfx &g, const char *title, const char *const *items, int n, int selIdx);
+  // Two big picture tiles side by side; the picked one is framed in gold.
+  void drawChoice2(Gfx &g, const char *title, uint8_t icon0, const char *label0, uint8_t icon1,
+                   const char *label1, int selIdx);
 };
 
 // date helpers (local time)

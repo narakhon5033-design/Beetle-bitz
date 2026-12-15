@@ -19,9 +19,10 @@ class Platform {
   virtual void save(const World &w) = 0;
   virtual int batteryPercent() = 0;         // -1 if unknown
   virtual bool charging() = 0;
-  // Device-to-device link. wireless=true uses ESP-NOW radio (no cable),
-  // wireless=false uses the 3.5 mm jack; host and guest swap the two data
-  // wires so a plain straight cable works.
+  // Device-to-device link. The ESP32 firmware runs the ESP-NOW radio and the
+  // 3.5 mm cable together and uses whichever reaches the other device
+  // (wireless is only a hint). Host and guest swap the two cable data wires
+  // so a plain straight cable works.
   virtual void linkBegin(bool host, bool wireless) = 0;
   virtual void linkEnd() = 0;
   virtual int linkRead(uint8_t *buf, int max) = 0;

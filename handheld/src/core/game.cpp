@@ -105,6 +105,20 @@ int applyTraining(Beetle &b, int stat, int hits) {
   return gain;
 }
 
+int courseStat(int course, int which) {
+  static const int S[2][2] = {{1, 2}, {3, 0}};
+  return S[course & 1][which & 1];
+}
+
+void applyCourse(Beetle &b, int course, int hits, int &gain1, int &gain2) {
+  gain1 = gain2 = 0;
+  if (b.stage != ADULT || b.stamina < 1) return;
+  gain1 = applyTraining(b, courseStat(course, 0), hits);
+  b.stamina += 1;  // the second stat rides on the same session
+  b.hunger = clampf(b.hunger - 12, 0, 100);
+  gain2 = applyTraining(b, courseStat(course, 1), hits);
+}
+
 float careQuality(const Beetle &b) { return b.careN > 0 ? b.careSum / b.careN : 0.5f; }
 
 int readyAdults(const World &w, uint8_t out[SLOTS]) {

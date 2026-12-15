@@ -69,7 +69,7 @@ static void IRAM_ATTR onShake() {
 
 struct DevicePlatform : Platform {
   uint16_t shakeCount() override { return shakePulses; }
-  bool linkOn = false, air = false;
+  bool linkOn = false;
   uint32_t now() override { return (uint32_t)time(nullptr); }
   void setTime(uint32_t t) override {
     timeval tv = {(time_t)t, 0};
@@ -85,23 +85,22 @@ struct DevicePlatform : Platform {
     return pct > 100 ? 100 : pct;
   }
   bool charging() override { return analogReadMilliVolts(PIN_BAT_ADC) * 2 > 4250; }
-  void linkBegin(bool host, bool wireless) override {
-    air = wireless;
+  // Both links start together: the radio and the 3.5 mm cable. Once the
+  // radio hears the other device it is used; until then the cable is read.
+  // Packets go out on both, and the game ignores the duplicates.
+  void linkBegin(bool host, bool) override {
     linkOn = true;
-    if (wireless) {
-      airHead = airTail = 0;
-      airLocked = false;
-      WiFi.mode(WIFI_STA);
-      esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE);
-      esp_now_init();
-      esp_now_register_recv_cb(onAirRecv);
-      esp_now_peer_info_t peer = {};
-      memset(peer.peer_addr, 0xFF, 6);
-      peer.channel = 1;
-      peer.encrypt = false;
-      esp_now_add_peer(&peer);
-      return;
-    }
+    airHead = airTail = 0;
+    airLocked = false;
+    WiFi.mode(WIFI_STA);
+    esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE);
+    esp_now_init();
+    esp_now_register_recv_cb(onAirRecv);
+    esp_now_peer_info_t peer = {};
+    memset(peer.peer_addr, 0xFF, 6);
+    peer.channel = 1;
+    peer.encrypt = false;
+    esp_now_add_peer(&peer);
     // Host talks on the tip and listens on the ring, the guest the other way
     // round, so a straight TRS cable works.
     int tx = host ? PIN_LINK_TIP : PIN_LINK_RING;
@@ -110,24 +109,22 @@ struct DevicePlatform : Platform {
   }
   void linkEnd() override {
     if (!linkOn) return;
-    if (air) {
-      esp_now_deinit();
-      WiFi.mode(WIFI_OFF);
-    } else {
-      Serial1.end();
-      pinMode(PIN_LINK_TIP, INPUT);
-      pinMode(PIN_LINK_RING, INPUT);
-    }
+    esp_now_deinit();
+    WiFi.mode(WIFI_OFF);
+    Serial1.end();
+    pinMode(PIN_LINK_TIP, INPUT);
+    pinMode(PIN_LINK_RING, INPUT);
     linkOn = false;
   }
   int linkRead(uint8_t *buf, int max) override {
     if (!linkOn) return 0;
     int n = 0;
-    if (air) {
+    if (airLocked) {
       while (n < max && airTail != airHead) {
         buf[n++] = airBuf[airTail];
         airTail = (airTail + 1) % sizeof(airBuf);
       }
+      while (Serial1.available()) Serial1.read();  // radio wins, drop the cable copy
       return n;
     }
     while (n < max && Serial1.available()) buf[n++] = (uint8_t)Serial1.read();
@@ -135,12 +132,9 @@ struct DevicePlatform : Platform {
   }
   void linkWrite(const uint8_t *buf, int n) override {
     if (!linkOn) return;
-    if (air) {
-      static const uint8_t bcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-      esp_now_send(bcast, buf, n);  // the game protocol resends lost packets
-    } else {
-      Serial1.write(buf, n);
-    }
+    static const uint8_t bcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    esp_now_send(bcast, buf, n);  // the game protocol resends lost packets
+    Serial1.write(buf, n);
   }
 };
 static DevicePlatform plat;

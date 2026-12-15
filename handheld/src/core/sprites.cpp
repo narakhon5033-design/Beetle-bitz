@@ -26,7 +26,7 @@ void sideSprite(Px &p, uint8_t species, SpriteState st, int legPhase, float k) {
   p.clear();
   p.xform(28, 66, k);
   Model3D m(p, VIEW_SIDE, 40, 60);
-  buildModel(m, species, false, st == SPR_DEAD, legPhase);
+  buildModel(m, species, st == SPR_PUPA, st == SPR_DEAD, legPhase);
   m.render();
   p.outline(st == SPR_DEAD ? rgb565(0x18, 0x18, 0x18) : rgb565(0x0d, 0x08, 0x06));
 }
@@ -90,9 +90,9 @@ void drawSide(Gfx &g, uint8_t species, uint8_t mm, int tipX, int footY, int scal
 }
 
 void drawSidePose(Gfx &g, uint8_t species, uint8_t mm, int tipX, int footY, float zoom, int frame, bool faceLeft,
-                  float tilt, int lift, bool dead) {
+                  float tilt, int lift, SpriteState st) {
   Px p(SIDE_W, SIDE_H, sideBuf);
-  sideSprite(p, species, dead ? SPR_DEAD : SPR_OK, frame, sideScale(species, mm) * zoom);
+  sideSprite(p, species, st, frame, sideScale(species, mm) * zoom);
   int x0, y0, x1, y1;
   if (!p.bbox(x0, y0, x1, y1)) return;
   // screen position of sprite pixel (x, y) before tilting

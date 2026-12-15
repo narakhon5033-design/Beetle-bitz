@@ -85,6 +85,10 @@ bool cleanTank(World &w, Beetle &b, uint32_t now, uint32_t rnd);
 void feedJelly(Beetle &b);
 // Applies a training result (hits 0..5) to one stat. Returns points gained.
 int applyTraining(Beetle &b, int stat, int hits);
+// The two training courses on the device: 0 = POWER (ATK + DEF),
+// 1 = SPEED (SPD + HP). One session costs one stamina. Returns the gains.
+void applyCourse(Beetle &b, int course, int hits, int &gain1, int &gain2);
+int courseStat(int course, int which);
 int trainingCap(const Beetle &b, int stat);
 
 // Living adults that can fight (not too hurt).

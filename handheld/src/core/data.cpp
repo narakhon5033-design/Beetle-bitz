@@ -9,9 +9,9 @@ const uint16_t EL_COLOR[EL_COUNT] = {HEX(0x8cc152), HEX(0xef5a3f), HEX(0xd69a45)
 
 const FoodInfo FOODS[FOOD_COUNT] = {
     //  name        grow   hp     atk    def    spd    heat
-    {"LEAF SOIL",   1.00f, 0.24f, 0.03f, 0.03f, 0.03f, 0},
+    {"MAT SOIL",    1.00f, 0.24f, 0.03f, 0.03f, 0.03f, 0},
     {"OLD WOOD",    0.85f, 0.09f, 0.02f, 0.09f, 0.02f, 0},
-    {"MUSHROOM LOG",1.10f, 0.07f, 0.09f, 0.02f, 0.03f, 0},
+    {"KINSHI",      1.10f, 0.07f, 0.09f, 0.02f, 0.03f, 0},
     {"PROTEIN",     1.45f, 0.06f, 0.10f, 0.01f, 0.01f, 35},
 };
 
@@ -29,13 +29,13 @@ const Species SPECIES[SPECIES_COUNT] = {
      HEX(0x151719), HEX(0x3d4230), HEX(0x151719), SH_THREE, FX_ALL, "TRIPLE HORN"},
     {"HERCULES", "ด้วงกว่างเฮอร์คิวลีส", true, EARTH, 125, 28, 26, 13, SOIL, 8, 70, 172,
      HEX(0x15110f), HEX(0xb3a55a), HEX(0x15110f), SH_LONG, FX_HEAVY, "GIANT THROW"},
-    {"NEPTUNE", "ด้วงกว่างเนปจูน", true, WATER, 110, 27, 24, 16, WOODCHIP, 7, 60, 160,
+    {"NEPTUNE", "ด้วงกว่างเนปจูน", true, WATER, 110, 27, 24, 16, SOIL, 7, 60, 160,
      HEX(0x1d1a18), HEX(0x2d2723), HEX(0x1d1a18), SH_TRIDENT, FX_DRAIN, "TRIDENT WAVE"},
     {"GIRAFFE STAG", "ด้วงคีมยีราฟ", false, WOOD, 90, 30, 18, 24, KINSHI, 7, 50, 124,
      HEX(0x251b14), HEX(0x2d221a), HEX(0x2a1f17), SH_GIRAFFE, FX_PIERCE, "LANCE PINCH"},
-    {"BLACK BULL", "ด้วงคีมกระทิงดำ", false, EARTH, 100, 25, 28, 18, WOODCHIP, 9, 40, 111,
+    {"BLACK BULL", "ด้วงคีมกระทิงดำ", false, EARTH, 100, 25, 28, 18, KINSHI, 9, 40, 111,
      HEX(0x151313), HEX(0x1e1a19), HEX(0x171414), SH_BULL, FX_STUN, "SHOCK GRIP"},
-    {"SAW STAG", "ด้วงคีมฟันเลื่อย", false, METAL, 88, 26, 21, 26, WOODCHIP, 6, 35, 85,
+    {"SAW STAG", "ด้วงคีมฟันเลื่อย", false, METAL, 88, 26, 21, 26, KINSHI, 6, 35, 85,
      HEX(0x5c2a12), HEX(0x6e3416), HEX(0x4a200d), SH_SAW, FX_BLEED, "SAW JAW"},
     {"SAMBAR STAG", "ด้วงคีมสมัน", false, WATER, 92, 28, 19, 25, KINSHI, 6, 45, 106,
      HEX(0x1c1512), HEX(0x3a2a18), HEX(0x2a1a10), SH_ANTLER, FX_MULTI, "ANTLER HOOK"},

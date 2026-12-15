@@ -6,7 +6,7 @@ namespace bb {
 
 constexpr int SPR_W = 48, SPR_H = 92;
 
-enum SpriteState : uint8_t { SPR_OK, SPR_SICK, SPR_DEAD };
+enum SpriteState : uint8_t { SPR_OK, SPR_SICK, SPR_DEAD, SPR_PUPA };
 
 // Builds a top-down pixel beetle (head up) into px (SPR_W x SPR_H).
 // k scales the beetle around its body centre (1 = record-size Hercules scale).
@@ -23,7 +23,7 @@ void drawSide(Gfx &g, uint8_t species, uint8_t sizeMm, int tipX, int footY, int 
 // `tilt` radians around the back foot (positive = nose up, rearing), raised by
 // `lift` pixels. The front tip sits at tipX when not tilted.
 void drawSidePose(Gfx &g, uint8_t species, uint8_t sizeMm, int tipX, int footY, float zoom, int frame, bool faceLeft,
-                  float tilt, int lift, bool dead = false);
+                  float tilt, int lift, SpriteState st = SPR_OK);
 float topScale(uint8_t species, uint8_t sizeMm);
 float sideScale(uint8_t species, uint8_t sizeMm);
 void larvaSprite(Px &px, SpriteState st, bool mold, int wiggle);
