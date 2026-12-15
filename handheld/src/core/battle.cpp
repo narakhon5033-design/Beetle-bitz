@@ -1,4 +1,5 @@
 #include "battle.h"
+#include "creatures.h"
 #include <string.h>
 
 namespace bb {
@@ -97,15 +98,17 @@ Fighter cpuFighter(uint32_t &rng, int league) {
 Fighter bossFighter(uint32_t now, int team) {
   Beetle be;
   memset(&be, 0, sizeof(be));
-  be.species = bossSpecies(now);
+  uint8_t kind = bossKind(now);
+  be.species = CREATURE_BASE[kind];  // a venomous creature with a beetle's fighting stats
   const Species &s = SPECIES[be.species];
   be.hp = s.hp;
   be.atk = (uint8_t)(s.atk * 1.15f);
   be.def = (uint8_t)(s.def * 1.05f);
   be.spd = s.spd;
   // a giant: a third bigger than the record beetle of its kind
-  be.sizeMm = (uint8_t)(s.mmMax * 4 / 3 > 255 ? 255 : s.mmMax * 4 / 3);
+  be.sizeMm = CREATURE_MM[kind];
   Fighter f = fighterFromBeetle(be, -1, bossElement(now));
+  f.boss = (uint8_t)(kind + 1);
   if (team < 1) team = 1;
   if (team > 3) team = 3;
   f.maxHp = f.hp = (int16_t)(be.hp * BOSS_HP * team / 3);

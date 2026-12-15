@@ -5,6 +5,7 @@
 #include "sprites.h"
 #include "icons.h"
 #include "models.h"
+#include "creatures.h"
 
 namespace bb {
 
@@ -389,6 +390,7 @@ void App::update(uint32_t now, uint8_t pressed) {
       break;
 
     case SC_DUNGEON:
+      if (pressed & BTN_A) page = !page;  // the boss / today's top prize and its chance
       if (pressed & BTN_C) go(SC_HOME);
       if (pressed & BTN_B) {
         uint8_t ready[SLOTS];
@@ -483,6 +485,7 @@ void App::update(uint32_t now, uint8_t pressed) {
           memset(&myOff, 0, sizeof(myOff));
           myOff.kind = optKind[sel];
           myOff.id = optId[sel];
+          if (myOff.kind == TK_ITEM && myOff.id == IT_COUNT + 1) myOff.pay[0] = w.rareQ[0];  // the oldest rare egg
           if (myOff.kind == TK_BEETLE) {
             // a grown beetle travels as 20 bytes
             const Beetle &b = w.slot[myOff.id];
@@ -1431,8 +1434,9 @@ void App::finishBattle() {
     addCoins(w, coinsGot);
   }
   haveLoot = false;
+  if (dungeon && !won) dungeonLost(w);  // a lost fight still raises the rare chance a little
   if (dungeon && won) {
-    loot = dungeonLoot(w, p.random32());
+    loot = dungeonLoot(w, p.random32(), p.now());
     lootStage = -1;
     haveLoot = true;
   }
@@ -1530,7 +1534,7 @@ void App::applyTrade() {
     case TK_ITEM:
       if (myOff.id < IT_COUNT) { if (w.items[myOff.id]) w.items[myOff.id]--; }
       else if (myOff.id == IT_COUNT) { if (w.eggs) w.eggs--; }
-      else if (w.rareEggs) w.rareEggs--;
+      else if (w.rareEggs) rarePop(w), w.rareEggs--;
       break;
     case TK_SKILL:
       if (myOff.id < SK_ST0) w.skillsOwned &= (uint8_t)~(1 << myOff.id);
@@ -1556,7 +1560,7 @@ void App::applyTrade() {
     case TK_ITEM:
       if (o.id < IT_COUNT) { if (w.items[o.id] < ITEM_MAX) w.items[o.id]++; }
       else if (o.id == IT_COUNT) { if (w.eggs < ITEM_MAX) w.eggs++; }
-      else if (w.rareEggs < ITEM_MAX) w.rareEggs++;
+      else if (w.rareEggs < ITEM_MAX) rarePush(w, o.pay[0]), w.rareEggs++;  // its species travels with it
       break;
     case TK_SKILL:
       if (o.id < SK_ST0) w.skillsOwned |= (uint8_t)(1 << o.id);
@@ -2975,7 +2979,7 @@ void App::drawBattle(Gfx &g) {
   }
   // draw back to front: whoever sidestepped away goes first, the near one last
   auto wingsAt = [&](const Fighter &ft, const Pose &po, int tipX, bool faceLeft, float z) {
-    if (!po.wings) return;
+    if (!po.wings || ft.boss) return;
     int mm = ft.sizeMm ? ft.sizeMm : (SPECIES[ft.species].mmMin + SPECIES[ft.species].mmMax) / 2;
     float len = mm * 62.0f / 172.0f * z;
     int dir = faceLeft ? -1 : 1;
@@ -2994,7 +2998,10 @@ void App::drawBattle(Gfx &g) {
     float z = ZOOM * (1 + d.depth * 0.14f);
     int foot = LOG + (int)(d.depth * 14);
     wingsAt(*d.ft, *d.po, d.x, d.left, z);
-    drawSidePose(g, d.ft->species, d.ft->sizeMm, d.x, foot, z, f, d.left, d.po->tilt, (int)d.po->lift);
+    if (d.ft->boss)  // a dungeon boss: a venomous creature
+      drawCreature(g, (uint8_t)(d.ft->boss - 1), d.ft->sizeMm, d.x, foot, z, f, d.left, (int)d.po->lift);
+    else
+      drawSidePose(g, d.ft->species, d.ft->sizeMm, d.x, foot, z, f, d.left, d.po->tilt, (int)d.po->lift);
   }
   if (dodge && t > CUT_SENSE + 0.1f && t < 0.9f) {
     int x = meAtt ? enX + 20 : meX - 20;
@@ -3012,7 +3019,8 @@ void App::drawBattle(Gfx &g) {
   // top panel: names, HP, team dots
   // in a fight a beetle shows its species and element, not its pet name
   g.roundRect(40, 16, 160, 46, 10, C_PANEL);
-  const char *meName = SPECIES[me.species % SPECIES_COUNT].name, *enName = SPECIES[en.species % SPECIES_COUNT].name;
+  const char *meName = SPECIES[me.species % SPECIES_COUNT].name;
+  const char *enName = en.boss ? CREATURE_NAME[(en.boss - 1) % CREATURES] : SPECIES[en.species % SPECIES_COUNT].name;
   g.text(48, 21, meName, C_GOLD, 1, LEFT);
   g.text(192 - Gfx::textWidth(enName, 1), 21, enName, C_RED, 1, LEFT);
   drawIcon(g, elementIcon(me.el), 84, 48, 1);
@@ -3123,7 +3131,7 @@ void App::drawBattle(Gfx &g) {
     g.text(CENTER, 199, "WAITING...", C_DIM, 1, MIDDLE);
   } else if (ev) {
     const Fighter &att = bt.t[ev->side][bt.act[ev->side]];
-    const char *name = ev->sym == S_SPECIAL ? SPECIES[att.species].skill
+    const char *name = ev->sym == S_SPECIAL ? (att.boss ? CREATURE_SKILL[(att.boss - 1) % CREATURES] : SPECIES[att.species].skill)
                        : ev->sym == S_ELEM1 ? EL_SKILL1[att.el]
                        : ev->sym == S_ELEM2 ? EL_SKILL2[att.el] : SYMBOL_NAME[ev->sym];
     int sc = Gfx::textWidth(name, 2) > 140 ? 1 : 2;
@@ -3338,22 +3346,54 @@ void App::drawBag(Gfx &g) {
 void App::drawDungeon(Gfx &g) {
   uint32_t now = p.now();
   Element el = bossElement(now);
-  uint8_t sp = bossSpecies(now);
+  uint8_t kind = bossKind(now), prize = bossPrize(now);
   frame(g, rgb565(0x24, 0x1e, 0x2c));
+  char buf[28];
+  if (page == 1) {  // today's prize and its chance
+    drawIcon(g, IC_RARE_EGG, CENTER - 62, 26, 1);
+    g.text(CENTER + 8, 20, "TOP PRIZE", rgb565(0xf0, 0xa8, 0xe0), 2, MIDDLE);
+    g.text(CENTER, 42, "TODAY'S RARE BEETLE", C_DIM, 1, MIDDLE);
+    const Species &s = SPECIES[prize];
+    g.roundRect(28, 54, 184, 66, 12, rgb565(0x3a, 0x32, 0x44));
+    for (int i = 0; i < 6; i++) {  // sparkles round the prize
+      float a = ms / 700.0f + i * 1.047f;
+      int sx = CENTER + (int)(cosf(a) * 78), sy = 86 + (int)(sinf(a) * 26);
+      g.fillRect(sx, sy, 2, 2, (i + ms / 200) % 3 ? C_GOLD : C_WHITE);
+    }
+    float z = 80.0f / (s.mmMax * 62.0f / 172.0f);
+    if (z > 1.6f) z = 1.6f;
+    drawBeetle3D(g, prize, s.mmMax, CENTER, 108, z, -0.45f + 0.25f * sinf(ms / 900.0f), 0.35f, 0, -1, 0);
+    snprintf(buf, sizeof(buf), "%s", s.name);
+    g.text(CENTER, 124, buf, C_TEXT, 1, MIDDLE);
+    g.roundRect(CENTER - 34, 136, 68, 14, 5, EL_COLOR[NORMAL]);
+    g.text(CENTER, 139, "NORMAL", C_BLACK, 1, MIDDLE);
+    int r = rareEggRate(w);
+    snprintf(buf, sizeof(buf), "START %d.%d%%", RARE_BASE / 10, RARE_BASE % 10);
+    g.text(CENTER - 4, 158, buf, C_DIM, 1, RIGHT);
+    snprintf(buf, sizeof(buf), "NOW %d.%d%%", r / 10, r % 10);
+    g.text(CENTER + 4, 158, buf, rgb565(0xf0, 0xa8, 0xe0), 1, LEFT);
+    g.roundRect(46, 170, 148, 8, 3, C_INK);
+    g.bar(47, 171, 146, 6, (float)r / RARE_MAX, rgb565(0xf0, 0xa8, 0xe0), rgb565(0x4a, 0x42, 0x50));
+    snprintf(buf, sizeof(buf), "WIN +%d.%d%%  LOSE +%d.%d%%", RARE_PER_WIN / 10, RARE_PER_WIN % 10,
+             RARE_PER_LOSS / 10, RARE_PER_LOSS % 10);
+    g.text(CENTER, 184, buf, C_DIM, 1, MIDDLE);
+    g.text(CENTER, 204, "A:BOSS  B:FIGHT  C:BACK", C_DIM, 1, MIDDLE);
+    return;
+  }
   drawIcon(g, IC_DUNGEON, CENTER - 58, 26, 1);
   g.text(CENTER + 8, 20, "DUNGEON", C_GOLD, 2, MIDDLE);
   g.text(CENTER, 42, "BOSS OF THE DAY", C_DIM, 1, MIDDLE);
-  // the boss on a stone floor, in its element's glow
-  const Species &s = SPECIES[sp];
-  int len = (int)(s.mmMax * 62.0f / 172.0f * 1.5f);
+  // the boss, a venomous creature, on a stone floor in its element's glow
+  int mm = CREATURE_MM[kind];
+  int len = (int)(mm * 62.0f / 172.0f * 1.15f);
   g.roundRect(28, 54, 184, 76, 12, rgb565(0x3a, 0x32, 0x44));
   g.fillRect(36, 118, 168, 4, rgb565(0x5a, 0x50, 0x66));
   aura(g, CENTER, 119, len / 2 + 4, el, rgb565(0x5a, 0x50, 0x66), rgb565(0x3a, 0x32, 0x44), 0, ms);
-  drawSidePose(g, sp, s.mmMax, CENTER + len / 2, 118, 1.5f, (ms / 400) & 1, false, 0, 0);
+  drawCreature(g, kind, (uint8_t)mm, CENTER + len / 2, 118, 1.15f, (ms / 400) & 1, false);
   drawIcon(g, IC_BOSS, 46, 68, 1);
-  g.roundRect(CENTER - 44, 134, 88, 16, 6, EL_COLOR[el]);
-  drawIcon(g, elementIcon(el), CENTER - 32, 142, 1);
-  g.text(CENTER + 6, 138, EL_NAME[el], C_BLACK, 1, MIDDLE);
+  g.roundRect(CENTER - 60, 134, 120, 16, 6, EL_COLOR[el]);
+  drawIcon(g, elementIcon(el), CENTER - 50, 142, 1);
+  g.text(CENTER + 8, 138, CREATURE_NAME[kind], C_BLACK, 1, MIDDLE);
   // tries left today, as three dots
   int left = dungeonTriesLeft(w, now);
   g.text(CENTER - 30, 158, "TRIES", C_TEXT, 1, RIGHT);
@@ -3362,14 +3402,13 @@ void App::drawDungeon(Gfx &g) {
     g.fillCircle(x, 161, 6, C_INK);
     g.fillCircle(x, 161, 5, i < left ? C_GOLD : rgb565(0x4a, 0x42, 0x50));
   }
-  // the rare egg chance grows a little with every boss win
-  char buf[24];
+  // the top prize and its chance now (A shows more)
   int r = rareEggRate(w);
   snprintf(buf, sizeof(buf), "%d.%d%%", r / 10, r % 10);
-  drawIcon(g, IC_RARE_EGG, CENTER - 34, 182, 1);
-  g.text(CENTER - 22, 177, "RARE EGG", C_TEXT, 1);
-  g.text(CENTER + 52, 177, buf, rgb565(0xf0, 0xa8, 0xe0), 1, MIDDLE);
-  g.text(CENTER, 204, left ? "B:FIGHT  C:BACK" : "COME BACK TOMORROW", C_DIM, 1, MIDDLE);
+  drawIcon(g, IC_RARE_EGG, CENTER - 50, 182, 1);
+  g.text(CENTER - 38, 177, SPECIES[prize].name, C_TEXT, 1);
+  g.text(CENTER + 62, 177, buf, rgb565(0xf0, 0xa8, 0xe0), 1, MIDDLE);
+  g.text(CENTER, 204, left ? "A:PRIZE B:FIGHT C:BACK" : "COME BACK TOMORROW", C_DIM, 1, MIDDLE);
 }
 
 void App::drawLoot(Gfx &g) {

@@ -30,6 +30,9 @@ void drawSidePose(Gfx &g, uint8_t species, uint8_t sizeMm, int tipX, int footY, 
 // flap < 0 = walking, 0..1 = flying with that wing beat.
 void drawBeetle3D(Gfx &g, uint8_t species, uint8_t sizeMm, int cx, int footY, float zoom, float yaw, float pitch,
                   int frame, float flap, int lift, SpriteState st = SPR_OK);
+// The big scratch buffer (144 x 112) the side and 3D views draw into; other
+// models may borrow it between those draws.
+uint16_t *spriteScratch();
 float topScale(uint8_t species, uint8_t sizeMm);
 float sideScale(uint8_t species, uint8_t sizeMm);
 void larvaSprite(Px &px, SpriteState st, bool mold, int wiggle);

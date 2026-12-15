@@ -1391,6 +1391,57 @@ static void testKeeper() {
   CHECK(!w.owner[0] && a.scene == SC_OWNER && volumeLevel(w) == 2, "save deleted, settings kept, a new keeper");
 }
 
+// The dungeon boss of each day is a venomous creature; A shows today's prize.
+static void testBosses() {
+  uint32_t t0 = makeTime(2026, 12, 20, 10, 0);
+  bool seen[5] = {};
+  for (int d = 0; d < 5; d++) {
+    uint32_t t = t0 + d * DAY;
+    World w;
+    uint32_t tt = t;
+    threeAdults(w, tt, 3, 5, 0);
+    HostPlatform p(70 + d);
+    p.t = tt;
+    App a(w, p);
+    uint32_t ms = 1000;
+    a.begin(ms);
+    uint8_t k = bossKind(p.t);
+    seen[k] = true;
+    press(a, p, ms, BTN_A);
+    for (int i = 0; i < M_DUNGEON; i++) press(a, p, ms, BTN_A);
+    press(a, p, ms, BTN_B);
+    CHECK(a.scene == SC_DUNGEON, "dungeon opens");
+    char nm[40];
+    snprintf(nm, sizeof(nm), "54_boss_%d", k);
+    shot(a, nm);
+    if (d == 0) {
+      w.pity = 3;
+      w.pityLoss = 2;
+      press(a, p, ms, BTN_A);
+      shot(a, "54_prize");
+      CHECK(rareEggRate(w) == RARE_BASE + 3 * RARE_PER_WIN + 2 * RARE_PER_LOSS, "rate grows with wins and losses");
+    }
+    press(a, p, ms, BTN_B);
+    press(a, p, ms, 0, 80);
+    snprintf(nm, sizeof(nm), "55_boss_fight_%d", k);
+    shot(a, nm);
+  }
+  CHECK(seen[0] + seen[1] + seen[2] + seen[3] + seen[4] == 5, "five creatures over five days");
+  // a rare egg remembers the day's prize species
+  World w;
+  uint32_t t = t0;
+  worldInit(w, t);
+  Loot l;
+  int got = 0;
+  for (int i = 0; i < 400 && !got; i++) {
+    l = dungeonLoot(w, 1234 + i * 7919, t0);
+    got = w.rareEggs;
+  }
+  CHECK(got == 1 && w.rareQ[0] == bossPrize(t0) + 1 && w.pity == 0, "rare egg of the prize species");
+  int slot = useEgg(w, true, t0, 99);
+  CHECK(slot >= 0 && w.slot[slot].species == bossPrize(t0) && w.rareEggs == 0, "it hatches that species");
+}
+
 // Home scenes unlock with story chapters; old saves still load.
 static void testScenes() {
   uint32_t t = makeTime(2026, 12, 18, 9, 0);
@@ -1558,6 +1609,7 @@ int main(int argc, char **argv) {
   testScenes();
   testRoam();
   testKeeper();
+  testBosses();
   testTrade();
   larvaScale();
   printf(fails ? "%d CHECK(S) FAILED\n" : "ALL CHECKS PASSED\n", fails);

@@ -58,7 +58,8 @@ struct BookEntry {
 
 constexpr int SLOTS = 4;
 constexpr int BOOK_MAX = 48;
-constexpr uint32_t SAVE_MAGIC = 0xBEE71E0C;
+constexpr uint32_t SAVE_MAGIC = 0xBEE71E0D;
+constexpr uint32_t SAVE_MAGIC_V12 = 0xBEE71E0C;  // before venomous bosses and the prize of the day
 constexpr uint32_t SAVE_MAGIC_V11 = 0xBEE71E0B;  // before the separate wall clock
 constexpr uint32_t SAVE_MAGIC_V10 = 0xBEE71E0A;  // before settings and the keeper's birthday
 constexpr uint32_t SAVE_MAGIC_V9 = 0xBEE71E09;  // before home scenes
@@ -158,6 +159,9 @@ struct World {
   int32_t wallOffset;
   uint32_t bdGiftAt;       // game time the last birthday gifts were given
   uint32_t partyDay;       // game day (+1) of the last birthday party
+  // Added in version 13.
+  uint8_t pityLoss;        // boss fights lost since the last rare egg (they help a little too)
+  uint8_t rareQ[16];       // species in each rare egg held, oldest first
 };
 inline int brightLevel(const World &w) { return w.brightSet ? w.brightSet : 5; }
 inline int volumeLevel(const World &w) { return w.volSet ? w.volSet - 1 : 3; }
@@ -202,6 +206,15 @@ int dungeonTriesLeft(const World &w, uint32_t now);
 void dungeonUseTry(World &w, uint32_t now);
 Element bossElement(uint32_t now);
 uint8_t bossSpecies(uint32_t now);
+// Today's dungeon boss (a venomous creature, see creatures.h) and top prize:
+// a rare (NORMAL element) egg of one beetle species.
+uint8_t bossKind(uint32_t now);
+uint8_t bossPrize(uint32_t now);
+constexpr int RARE_BASE = 5, RARE_PER_WIN = 15, RARE_PER_LOSS = 5, RARE_MAX = 500;  // per mille
+void dungeonLost(World &w);
+// Call before changing w.rareEggs: the species queue of the rare eggs held.
+uint8_t rarePop(World &w);
+void rarePush(World &w, uint8_t speciesPlus1);
 // Chance of the rare egg on the next boss win, in tenths of a percent. It
 // starts tiny and grows with every win that did not give one.
 int rareEggRate(const World &w);
@@ -212,7 +225,7 @@ struct Loot {
   uint8_t kind[4];
   uint8_t tier[4];  // 0 common, 1 medium, 2 big, 3 rare
 };
-Loot dungeonLoot(World &w, uint32_t rnd);
+Loot dungeonLoot(World &w, uint32_t rnd, uint32_t now = 0);
 
 // ---- story mode: 50 stages, harder and richer as you go ----
 constexpr int STORY_STAGES = 50;

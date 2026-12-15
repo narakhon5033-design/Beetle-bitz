@@ -94,6 +94,12 @@ static bool savedUpTo(uint32_t n, uint32_t off) { return n >= off && n <= ((off 
 bool worldLoad(World &w, uint32_t n) {
   bool ok = false;
   if (w.magic == SAVE_MAGIC && n == sizeof(World)) return true;
+  if (w.magic == SAVE_MAGIC_V12 && savedUpTo(n, offsetof(World, pityLoss))) {
+    n = offsetof(World, pityLoss);
+    memset((uint8_t *)&w + n, 0, sizeof(World) - n);
+    w.magic = SAVE_MAGIC;
+    return true;
+  }
   if (w.magic == SAVE_MAGIC_V11 && savedUpTo(n, offsetof(World, wallOffset))) {
     n = offsetof(World, wallOffset);
     memset((uint8_t *)&w + n, 0, sizeof(World) - n);
@@ -227,9 +233,13 @@ int useEgg(World &w, bool rare, uint32_t now, uint32_t rnd) {
   for (int i = 0; i < SLOTS && slot < 0; i++)
     if (w.slot[i].stage == EMPTY) slot = i;
   if (slot < 0) return -2;
-  n--;
   uint32_t r = rnd * 2654435761u + 12345u;
   uint8_t sp = (uint8_t)((r >> 8) % SPECIES_COUNT);
+  if (rare) {  // a rare egg hatches the species it was won as (old ones: any)
+    uint8_t q = rarePop(w);
+    if (q) sp = (uint8_t)((q - 1) % SPECIES_COUNT);
+  }
+  n--;
   uint8_t el = rare ? NORMAL : (uint8_t)((r >> 16) % EL_BASIC);
   placeEgg(w, slot, sp, el, (uint8_t)((r >> 3) % NAME_COUNT), now, rnd);
   setActive(w, slot, now);
@@ -253,10 +263,31 @@ void dungeonUseTry(World &w, uint32_t now) {
 
 Element bossElement(uint32_t now) { return (Element)(dayOf(now) % EL_BASIC); }
 uint8_t bossSpecies(uint32_t now) { return (uint8_t)((dayOf(now) * 5 + 3) % SPECIES_COUNT); }
+uint8_t bossKind(uint32_t now) { return (uint8_t)((dayOf(now) * 3 + 1) % 5); }
+uint8_t bossPrize(uint32_t now) { return (uint8_t)((dayOf(now) * 7 + 2) % SPECIES_COUNT); }
 
 int rareEggRate(const World &w) {
-  int r = 5 + 15 * w.pity;  // 0.5%, then +1.5% for every win without one
-  return r > 500 ? 500 : r;
+  // 0.5% at first; every boss win adds 1.5%, every loss 0.5%, up to 50%
+  int r = RARE_BASE + RARE_PER_WIN * w.pity + RARE_PER_LOSS * w.pityLoss;
+  return r > RARE_MAX ? RARE_MAX : r;
+}
+
+// rareQ holds species + 1 for each rare egg, in step with w.rareEggs
+// (0 = an egg from before, any species).
+uint8_t rarePop(World &w) {
+  int n = w.rareEggs < 16 ? w.rareEggs : 16;
+  if (!n) return 0;
+  uint8_t q = w.rareQ[0];
+  memmove(w.rareQ, w.rareQ + 1, 15);
+  w.rareQ[15] = 0;
+  return q;
+}
+void rarePush(World &w, uint8_t q) {
+  if (w.rareEggs < 16) w.rareQ[w.rareEggs] = q;
+}
+
+void dungeonLost(World &w) {
+  if (w.pityLoss < 255) w.pityLoss++;
 }
 
 static void lootAdd(Loot &l, uint8_t kind, uint8_t tier) {
@@ -266,7 +297,7 @@ static void lootAdd(Loot &l, uint8_t kind, uint8_t tier) {
   }
 }
 
-Loot dungeonLoot(World &w, uint32_t rnd) {
+Loot dungeonLoot(World &w, uint32_t rnd, uint32_t now) {
   Loot l;
   memset(&l, 0, sizeof(l));
   uint32_t r = rnd ? rnd : 1;
@@ -297,9 +328,11 @@ Loot dungeonLoot(World &w, uint32_t rnd) {
   // the rare NORMAL egg: tiny at first, a little better every time
   w.bossWins++;
   if ((int)roll(1000) < rareEggRate(w)) {
+    if (w.rareEggs < ITEM_MAX) rarePush(w, (uint8_t)(bossPrize(now) + 1));  // today's prize species
     give(w.rareEggs);
     lootAdd(l, LOOT_RARE, 3);
     w.pity = 0;
+    w.pityLoss = 0;
   } else if (w.pity < 255) {
     w.pity++;
   }

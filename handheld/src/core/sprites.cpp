@@ -22,6 +22,7 @@ void beetleSprite(Px &p, uint8_t species, bool pupa, SpriteState st, int legPhas
 static constexpr int A3_W = 144, A3_H = 112;
 static uint16_t a3Buf[A3_W * A3_H];
 static uint16_t *const sideBuf = a3Buf;
+uint16_t *spriteScratch() { return a3Buf; }
 static_assert(SIDE_W * SIDE_H <= A3_W * A3_H, "side view fits the shared buffer");
 
 

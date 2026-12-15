@@ -20,6 +20,7 @@ struct Fighter {
   bool guard;
   int8_t slot;      // owner's tank slot, -1 for CPU / remote beetles
   float injury;     // injury carried into the fight
+  uint8_t boss;     // dungeon boss creature + 1 (0 = a beetle)
 };
 
 // Compact form sent over the link cable.
