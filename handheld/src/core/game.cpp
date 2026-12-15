@@ -94,6 +94,12 @@ static bool savedUpTo(uint32_t n, uint32_t off) { return n >= off && n <= ((off 
 bool worldLoad(World &w, uint32_t n) {
   bool ok = false;
   if (w.magic == SAVE_MAGIC && n == sizeof(World)) return true;
+  if (w.magic == SAVE_MAGIC_V11 && savedUpTo(n, offsetof(World, wallOffset))) {
+    n = offsetof(World, wallOffset);
+    memset((uint8_t *)&w + n, 0, sizeof(World) - n);
+    w.magic = SAVE_MAGIC;
+    return true;
+  }
   if (w.magic == SAVE_MAGIC_V10 && savedUpTo(n, offsetof(World, owner))) {
     n = offsetof(World, owner);
     memset((uint8_t *)&w + n, 0, sizeof(World) - n);

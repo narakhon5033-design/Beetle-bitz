@@ -123,9 +123,13 @@ class App {
   uint8_t ownerPos = 0, ownerStep = 0, bdD = 1, bdM = 1;
   bool ownerFromSetup = false;
   uint8_t tune = 0;          // note playing in the birthday song
+  bool giftsNow = false;     // this party came with gifts
   uint32_t tuneAt = 0;
   void startOwner(bool fromSetup);
   void applySettings();
+  // the time shown on screen (sky, clock, birthday): the game clock moved by
+  // the player's clock setting
+  uint32_t wall() const { return p.now() + (uint32_t)w.wallOffset; }
   bool birthdayCheck();
   void drawSetup(Gfx &g);
   void drawOwner(Gfx &g);

@@ -1328,13 +1328,38 @@ static void testKeeper() {
   CHECK(!strcmp(w.owner, "KHIN") && w.bdDay == 18 && w.bdMonth == 12, "keeper %s %d/%d", w.owner, w.bdDay, w.bdMonth);
   press(a, p, ms, 0, 3);
   CHECK(a.scene == SC_BIRTHDAY, "today is the keeper's birthday, scene=%d", a.scene);
-  CHECK(w.coins == coins + 300 && w.eggs == eggs + 1 && w.items[IT_TIME] >= 1, "birthday gifts in the bag %d %d %d %d %d", w.coins, coins, w.eggs, eggs, w.bdYear);
+  CHECK(w.coins == coins + 300 && w.eggs == eggs + 1 && w.items[IT_TIME] >= 1, "birthday gifts in the bag");
   press(a, p, ms, 0, 40);
   CHECK(a.scene == SC_BIRTHDAY, "the song plays on until a button");
   shot(a, "52_birthday");
   press(a, p, ms, BTN_B);
   press(a, p, ms, 0, 3);
-  CHECK(a.scene == SC_HOME && w.bdYear == 2026, "only once this year, scene=%d", a.scene);
+  CHECK(a.scene == SC_HOME, "back home, scene=%d", a.scene);
+  // the next day the clock is turned back to the birthday: song, no gifts
+  p.t += DAY;
+  w.wallOffset = -(int32_t)DAY;
+  coins = w.coins;
+  press(a, p, ms, 0, 3);
+  CHECK(a.scene == SC_BIRTHDAY && w.coins == coins, "a turned-back clock: the party but no gifts scene=%d coins %d %d", a.scene, w.coins, coins);
+  press(a, p, ms, 0, 20);
+  shot(a, "52_birthday_no_gifts");
+  press(a, p, ms, BTN_B);
+  press(a, p, ms, 0, 3);
+  CHECK(a.scene == SC_HOME, "and only once for that date");
+  // setting the clock a year ahead moves only what is shown
+  uint32_t simBefore = w.lastSim;
+  press(a, p, ms, BTN_A);
+  for (int i = 0; i < M_CLOCK; i++) press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);
+  CHECK(a.scene == SC_CLOCK, "clock screen");
+  press(a, p, ms, BTN_A);  // next year
+  for (int i = 0; i < 5; i++) press(a, p, ms, BTN_B);
+  CHECK(a.scene == SC_HOME && w.wallOffset > 360 * (int32_t)DAY && p.t < makeTime(2027, 1, 1, 0, 0) &&
+            w.lastSim <= p.t && simBefore <= p.t,
+        "a new date changes no progress (offset %d)", w.wallOffset);
+  press(a, p, ms, 0, 3);
+  CHECK(a.scene == SC_HOME && w.coins == coins, "no birthday gifts from a moved clock");
+  w.wallOffset = 0;
   // the setup menu
   press(a, p, ms, BTN_A, 1);
   press(a, p, ms, 0, 70);  // let the message go

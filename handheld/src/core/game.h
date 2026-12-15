@@ -58,7 +58,8 @@ struct BookEntry {
 
 constexpr int SLOTS = 4;
 constexpr int BOOK_MAX = 48;
-constexpr uint32_t SAVE_MAGIC = 0xBEE71E0B;
+constexpr uint32_t SAVE_MAGIC = 0xBEE71E0C;
+constexpr uint32_t SAVE_MAGIC_V11 = 0xBEE71E0B;  // before the separate wall clock
 constexpr uint32_t SAVE_MAGIC_V10 = 0xBEE71E0A;  // before settings and the keeper's birthday
 constexpr uint32_t SAVE_MAGIC_V9 = 0xBEE71E09;  // before home scenes
 constexpr uint32_t SAVE_MAGIC_V8 = 0xBEE71E08;  // before levels and story replays
@@ -149,7 +150,14 @@ struct World {
   uint8_t bdDay, bdMonth;  // keeper's birthday (0 = not set)
   uint8_t brightSet;       // screen brightness: 0 = full (5), else 1..5
   uint8_t volSet;          // sound: 0 = loud (3), else 1..4 = level 0..3
-  uint16_t bdYear;         // year the last birthday gifts were given
+  uint16_t bdYear;         // (unused since version 12)
+  // Added in version 12. The game runs on the device's own clock, which is
+  // only set once; setting the clock later just moves what is shown (the
+  // time on screen, the sky, the birthday date) by wallOffset seconds, so
+  // changing the date never speeds the game up or resets a daily limit.
+  int32_t wallOffset;
+  uint32_t bdGiftAt;       // game time the last birthday gifts were given
+  uint32_t partyDay;       // game day (+1) of the last birthday party
 };
 inline int brightLevel(const World &w) { return w.brightSet ? w.brightSet : 5; }
 inline int volumeLevel(const World &w) { return w.volSet ? w.volSet - 1 : 3; }

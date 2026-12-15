@@ -115,22 +115,32 @@ void App::startOwner(bool fromSetup) {
 
 // On the keeper's birthday (once a year): gifts into the bag and the party.
 bool App::birthdayCheck() {
-  uint32_t t = p.now();
-  if (!w.owner[0] || !w.bdDay || !clockSet(t)) return false;
+  uint32_t g = p.now();
+  if (!w.owner[0] || !w.bdDay || !clockSet(g)) return false;
+  uint32_t t = wall();
   int y, mo, d, h, mi;
   dateOf(t, y, mo, d, h, mi);
-  if (d != w.bdDay || mo != w.bdMonth || w.bdYear == (uint16_t)y) return false;
-  w.bdYear = (uint16_t)y;
+  uint32_t day = g / 86400 + 1;
+  if (d != w.bdDay || mo != w.bdMonth || w.partyDay == day) return false;
+  w.partyDay = day;  // the party shows at most once a (real) day
+  go(SC_BIRTHDAY);
+  msgUntil = 0;  // the party fills the screen
+  tune = 0;
+  tuneAt = ms + 600;
+  // gifts only once a year of real play time, counted from the last gifts,
+  // so turning the clock back to the birthday gives the song but no items
+  giftsNow = !w.bdGiftAt || g - w.bdGiftAt >= 360u * 86400u;
+  if (!giftsNow) {
+    p.save(w);
+    return true;
+  }
+  w.bdGiftAt = g;
   w.items[IT_FOOD] = (uint8_t)(w.items[IT_FOOD] + 3 > 99 ? 99 : w.items[IT_FOOD] + 3);
   w.items[IT_VITA] = (uint8_t)(w.items[IT_VITA] + 1 > 99 ? 99 : w.items[IT_VITA] + 1);
   w.items[IT_TIME] = (uint8_t)(w.items[IT_TIME] + 1 > 99 ? 99 : w.items[IT_TIME] + 1);
   w.eggs = (uint8_t)(w.eggs + 1 > 99 ? 99 : w.eggs + 1);
   addCoins(w, 300);
   p.save(w);
-  go(SC_BIRTHDAY);
-  msgUntil = 0;  // the party fills the screen
-  tune = 0;
-  tuneAt = ms + 600;
   return true;
 }
 
@@ -626,7 +636,7 @@ void App::update(uint32_t now, uint8_t pressed) {
             bool changed = w.bdDay != bdD || w.bdMonth != bdM;
             w.bdDay = bdD;
             w.bdMonth = bdM;
-            if (changed) w.bdYear = 0;
+            if (changed) w.partyDay = 0;  // the party may show again (gifts still once a year)
             p.save(w);
             bool back = ownerFromSetup;
             go(back ? SC_SETUP : SC_HOME);
@@ -645,7 +655,7 @@ void App::update(uint32_t now, uint8_t pressed) {
       static const uint8_t LEN[25] = {3, 1, 4, 4, 4, 8, 3, 1, 4, 4, 4, 8, 3, 1, 4, 4, 4, 4, 8, 3, 1, 4, 4, 4, 8};
       if (pressed && ms - sceneAt > 400) {
         go(SC_HOME);
-        say("GIFTS ARE", "IN YOUR BAG", 2000);
+        if (giftsNow) say("GIFTS ARE", "IN YOUR BAG", 2000);
         break;
       }
       if ((int32_t)(ms - tuneAt) >= 0) {
@@ -723,7 +733,7 @@ void App::update(uint32_t now, uint8_t pressed) {
     case SC_CLOCK:
       if (page == 0 && sel == 0 && ms - sceneAt < 50) {
         int y, mo, d, h, mi;
-        uint32_t t = p.now();
+        uint32_t t = clockSet(p.now()) ? wall() : 0;
         if (!clockSet(t)) t = makeTime(2026, 1, 1, 12, 0);
         dateOf(t, y, mo, d, h, mi);
         clk[0] = y; clk[1] = mo; clk[2] = d; clk[3] = h; clk[4] = mi;
@@ -738,9 +748,22 @@ void App::update(uint32_t now, uint8_t pressed) {
         if (sel < 4) sel++;
         else {
           uint32_t t = makeTime(clk[0], clk[1], clk[2], clk[3], clk[4]);
-          bool first = !clockSet(p.now());
-          p.setTime(t);
-          if (first) w.lastSim = t;  // don't simulate the years before the clock was set
+          if (!clockSet(p.now())) {
+            if (clockSet(w.lastSim)) {
+              // the device clock was lost (flat battery): the game carries on
+              // from where it stopped, whatever date is picked
+              p.setTime(w.lastSim);
+              w.wallOffset = (int32_t)(t - w.lastSim);
+            } else {
+              // the very first time: this is when the game starts
+              p.setTime(t);
+              w.lastSim = t;
+              w.wallOffset = 0;
+            }
+          } else {
+            // later changes only move the shown time: no progress, no new day
+            w.wallOffset = (int32_t)(t - p.now());
+          }
           p.save(w);
           go(SC_HOME);
           say("CLOCK SET");
@@ -1859,7 +1882,7 @@ void App::drawChoice2(Gfx &g, const char *title, uint8_t icon0, const char *labe
 void App::draw(Gfx &g) {
   // the active beetle wears its skin everywhere except fights and the picker
   setSkin(scene == SC_BATTLE || scene == SC_NEW ? 0 : w.ext[w.active].skin);
-  g_tod = timeOfDay(p.now());
+  g_tod = timeOfDay(clockSet(p.now()) ? wall() : 0);
   switch (scene) {
     case SC_PLAY: {
       drawChoice2(g, "PLAY", IC_GAME, "GAME", IC_BAG, "BAG", sel);
@@ -2311,7 +2334,7 @@ void App::drawRoam(Gfx &g, const Beetle &b, bool box, uint16_t soilCol, uint16_t
 void App::drawHome(Gfx &g) {
   Beetle &b = cur();
   int frameN = (ms / 500) & 1;
-  g_tod = timeOfDay(p.now());
+  g_tod = timeOfDay(clockSet(p.now()) ? wall() : 0);
   frame(g, tod(C_LEAF));
   // Side view into the tank: soil cross-section below, air above.
   bool inSoil = b.stage == LARVA || b.stage == PUPA || b.stage == EGG;
@@ -2473,7 +2496,7 @@ void App::drawHome(Gfx &g) {
     g.text(CENTER + 48, gy, pb, C_INK, 1);
   }
   // top: clock + battery
-  uint32_t t = p.now();
+  uint32_t t = clockSet(p.now()) ? wall() : 0;
   char buf[24];
   if (clockSet(t)) {
     int y, mo, d, h, mi;
@@ -2886,7 +2909,7 @@ void App::drawBattle(Gfx &g) {
     if (mm > bigMm) bigMm = mm;
   }
   float ZOOM = 100.0f / (bigMm * 62.0f / 172.0f);
-  g_tod = timeOfDay(p.now());
+  g_tod = timeOfDay(clockSet(p.now()) ? wall() : 0);
   if (ZOOM > 2.2f) ZOOM = 2.2f;
   if (story >= 0) {
     drawChapterBg(g, story / 10, LOG, ms);  // each story chapter has its own scenery
@@ -3669,7 +3692,11 @@ void App::drawBirthday(Gfx &g) {
     g.fillEllipse(x, 78 - f, 3, 6 + f, rgb565(0xff, 0x90, 0x20));
     g.fillEllipse(x, 79, 1, 3, rgb565(0xff, 0xf0, 0xa0));
   }
-  // the gifts that went into the bag
+  // the gifts that went into the bag (none if they were given this year already)
+  if (!giftsNow) {
+    if ((ms / 600) & 1) g.text(CENTER, 200, "ANY BUTTON", C_INK, 1, MIDDLE);
+    return;
+  }
   g.roundRect(CENTER - 80, 182, 160, 26, 8, C_PANEL);
   drawIcon(g, IC_GIFT, CENTER - 64, 195, 1);
   drawIcon(g, IC_IT_FOOD, CENTER - 40, 195, 1);
