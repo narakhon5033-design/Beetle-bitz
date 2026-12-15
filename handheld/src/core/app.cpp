@@ -493,7 +493,8 @@ void App::update(uint32_t now, uint8_t pressed) {
             uint8_t *d = myOff.pay;
             d[0] = b.species; d[1] = b.nameIdx; d[2] = b.hp; d[3] = b.atk; d[4] = b.def; d[5] = b.spd;
             d[6] = b.sizeMm; d[7] = (uint8_t)elementOf(w, myOff.id); d[8] = (uint8_t)levelOf(w, myOff.id);
-            d[9] = w.ext[myOff.id].skin; d[10] = (uint8_t)(ageH > 255 ? 255 : ageH); d[11] = (uint8_t)b.injury;
+            d[9] = (uint8_t)(w.ext[myOff.id].skin | (b.redEye ? 0x80 : 0));  // top bit: red eyes
+            d[10] = (uint8_t)(ageH > 255 ? 255 : ageH); d[11] = (uint8_t)b.injury;
             d[12] = (uint8_t)(b.wins & 255); d[13] = (uint8_t)(b.wins >> 8);
             d[14] = (uint8_t)(b.losses & 255); d[15] = (uint8_t)(b.losses >> 8);
             memcpy(d + 16, w.ext2[myOff.id].equip, 4);
@@ -1583,7 +1584,8 @@ void App::applyTrade() {
       w.ext2[s].el = (uint8_t)(d[7] % EL_COUNT + 1);
       w.lv[s] = (uint8_t)(d[8] < 1 ? 1 : d[8] > LV_MAX ? LV_MAX : d[8]);
       w.exp[s] = 0;
-      w.ext[s].skin = d[9] % SKIN_COUNT;
+      w.ext[s].skin = (d[9] & 0x7f) % SKIN_COUNT;
+      b.redEye = d[9] >> 7;
       uint32_t now = p.now();
       b.born = b.stageAt = now - (uint32_t)d[10] * HOUR;  // it keeps its age
       b.injury = d[11] > 100 ? 100 : d[11];
@@ -1693,7 +1695,7 @@ void App::onPacket(uint8_t type, uint8_t round, const uint8_t *data, uint8_t n) 
 }
 
 // ---------------------------------------------------------------- drawing
-static const int FLOOR_Y0 = 126;  // where the 3D tank floor meets the back wall
+static const int FLOOR_Y0 = 108;  // where the 3D tank floor meets the back wall
 
 // Time of day from the device clock: 0 = day, 1 = evening, 2 = night.
 // Every scenery sky is tinted by it.
@@ -1886,6 +1888,7 @@ void App::drawChoice2(Gfx &g, const char *title, uint8_t icon0, const char *labe
 void App::draw(Gfx &g) {
   // the active beetle wears its skin everywhere except fights and the picker
   setSkin(scene == SC_BATTLE || scene == SC_NEW ? 0 : w.ext[w.active].skin);
+  setRedEye(scene != SC_BATTLE && scene != SC_NEW && w.slot[w.active].redEye);
   g_tod = timeOfDay(clockSet(p.now()) ? wall() : 0);
   switch (scene) {
     case SC_PLAY: {
@@ -2107,6 +2110,7 @@ void App::draw(Gfx &g) {
   }
   if (msgUntil > ms) panel(g, msg[0], msg[1]);
   setSkin(0);
+  setRedEye(false);
 }
 
 // A small grave: soil mound, headstone with the beetle's name, a flower,
@@ -2211,19 +2215,28 @@ void App::drawDisaster(Gfx &g, uint8_t dis) {
 }
 
 // ---- the grown beetle's 3D tank -----------------------------------------
-// The floor is a ground plane seen from a little above: world X -1..1 (left
-// to right), Z -0.6..0.6 (far to near). The beetle wanders, stops, turns to
-// any angle (the 3D model is seen from every side) and now and then flies.
-static const float ROAM_PITCH = 0.42f;
-static int floorY(float z) { return FLOOR_Y0 + 8 + (int)((z + 0.6f) / 1.2f * 60); }
+// The floor is a ground plane seen from above at a slant: world X -1..1 (left
+// to right), Z -0.6..0.6 (far to near). A light brown log lies across the back;
+// the beetle wanders the floor in front of it, climbs onto it and walks along
+// the top, turns to any angle (the 3D model is seen from every side) and now
+// and then flies.
+static const float ROAM_PITCH = 0.75f;  // camera tilt: high enough to see the beetle's back
+static int floorY(float z) { return FLOOR_Y0 + 8 + (int)((z + 0.6f) / 1.2f * 76); }
 static int floorX(float x, float z) { return CENTER + (int)(x * (66 + (z + 0.6f) / 1.2f * 30)); }
-static float floorZoom(float z) { return 1.3f + (z + 0.6f) / 1.2f * 0.6f; }
+static float floorZoom(float z) { return 1.75f + (z + 0.6f) / 1.2f * 0.6f; }
+static const float LOG_Z = -0.32f;          // the log's middle on the floor
+static const float LOG_X = 0.95f;           // it runs from -LOG_X to +LOG_X
+static const int LOG_H = 24;                // its height on screen (px)
+static const float FRONT_Z = -0.06f;        // the floor walk starts just in front of it
+static const float PERCH_X = 0.72f;         // how far along the top the beetle walks
 
 void App::roamStep() {
   if (!roamAt) {
     roamAt = ms;
     roamSeed = ms * 2654435761u + 7;
-    rmX = 0, rmZ = 0, ryaw = -0.6f, rtx = 0.4f, rtz = 0.2f;
+    rmX = 0, rmZ = 0.1f, ryaw = -0.6f, rtx = 0.4f, rtz = 0.2f;
+    rperch = 0;
+    rToLog = false;
     rmode = RM_IDLE;
     rmodeAt = ms;
   }
@@ -2237,10 +2250,11 @@ void App::roamStep() {
   };
   auto newTarget = [&](float k) {
     rtx = (rnd() * 2 - 1) * 0.8f * k;
-    rtz = (rnd() * 2 - 1) * 0.45f * k;
+    rtz = FRONT_Z + 0.05f + rnd() * (0.45f - FRONT_Z) * k;
   };
+  bool onLog = rmode == RM_PERCH;
   auto steer = [&](float speed, float turn) {
-    float dx = rtx - rmX, dz = rtz - rmZ;
+    float dx = rtx - rmX, dz = onLog ? 0 : rtz - rmZ;
     float dist = sqrtf(dx * dx + dz * dz);
     float want = atan2f(dz, dx);  // the heading on the floor: 0 = right, +pi/2 = towards you
     float head = -ryaw;
@@ -2252,10 +2266,15 @@ void App::roamStep() {
     ryaw = -head;
     float go = (d < 0.6f && d > -0.6f) ? speed * dt : speed * dt * 0.2f;
     rmX += cosf(head) * go;
+    if (onLog) {  // along the top of the log only
+      if (rmX < -PERCH_X) rmX = -PERCH_X;
+      if (rmX > PERCH_X) rmX = PERCH_X;
+      return dist;
+    }
     rmZ += sinf(head) * go;
     if (rmX < -0.85f) rmX = -0.85f;
     if (rmX > 0.85f) rmX = 0.85f;
-    if (rmZ < -0.55f) rmZ = -0.55f;
+    if (rmZ < FRONT_Z) rmZ = FRONT_Z;
     if (rmZ > 0.5f) rmZ = 0.5f;
     return dist;
   };
@@ -2265,18 +2284,68 @@ void App::roamStep() {
       rlift = 0;
       if (in > 2500 + (uint32_t)(rnd() * 400)) {
         rmodeAt = ms;
-        if (++roamWalks >= 4) {  // every few strolls, a flight
+        if (++roamWalks >= 5) {  // every few strolls, a flight
           roamWalks = 0;
           rmode = RM_TAKEOFF;
+        } else if (roamWalks == 2 || rnd() < 0.25f) {  // off to the log to climb it
+          rToLog = true;
+          rtx = (rnd() * 2 - 1) * 0.6f;
+          rtz = FRONT_Z;
+          rmode = RM_WALK;
         } else {
           newTarget(1);
           rmode = RM_WALK;
         }
       }
       break;
-    case RM_WALK:
-      if (steer(0.16f, 1.8f) < 0.04f || in > 12000) rmode = RM_IDLE, rmodeAt = ms;
+    case RM_WALK: {
+      float left = steer(0.16f, 1.8f);
+      if (rToLog && (left < 0.05f || in > 12000)) {
+        rToLog = false;
+        rmode = RM_CLIMB, rmodeAt = ms;
+      } else if (!rToLog && (left < 0.04f || in > 12000)) {
+        rmode = RM_IDLE, rmodeAt = ms;
+      }
       break;
+    }
+    case RM_CLIMB: {  // turn to face the log and climb up onto the top
+      float u = in / 1100.0f;
+      if (u > 1) u = 1;
+      float want = 1.5708f;  // facing away (yaw = +pi/2: nose to the back)
+      ryaw += (want - ryaw) * (dt * 5 > 1 ? 1 : dt * 5);
+      rperch = u;
+      rmZ = FRONT_Z + (LOG_Z - FRONT_Z) * u;
+      if (u >= 1) {
+        rmode = RM_PERCH, rmodeAt = ms;
+        roamPerchWalks = 0;
+        rtx = rmX;
+      }
+      break;
+    }
+    case RM_PERCH: {  // on top of the log: rest, stroll along it, rest
+      rperch = 1;
+      rmZ = LOG_Z;
+      float left = steer(0.12f, 2.0f);
+      if (left < 0.03f && in > 1800 + (uint32_t)(rnd() * 300)) {
+        rmodeAt = ms;
+        if (++roamPerchWalks > 3) {
+          rmode = RM_DOWN;
+        } else {
+          rtx = (rnd() * 2 - 1) * PERCH_X;
+        }
+      }
+      break;
+    }
+    case RM_DOWN: {  // turn towards you and climb down to the floor
+      float u = in / 1000.0f;
+      if (u > 1) u = 1;
+      float want = -1.5708f;
+      ryaw += (want - ryaw) * (dt * 5 > 1 ? 1 : dt * 5);
+      rperch = 1 - u;
+      rmZ = LOG_Z + (FRONT_Z + 0.06f - LOG_Z) * u;
+      if (u >= 1) rmode = RM_IDLE, rmodeAt = ms, rperch = 0;
+      break;
+    }
     case RM_TAKEOFF:
       rlift = 34.0f * (in > 1200 ? 1 : in / 1200.0f);
       if (in > 1200) rmode = RM_FLY, rmodeAt = ms, newTarget(1);
@@ -2294,43 +2363,70 @@ void App::roamStep() {
   }
 }
 
+// The log: a light, sanded wood (pale enough that dark beetles stand out and
+// light ones still show against the brown floor), bark seams, a cut end with
+// growth rings on the right and a broken stub on the left.
+static void drawLog(Gfx &g, uint16_t floorShade) {
+  const uint16_t wood = rgb565(0xd8, 0xb4, 0x7e), top = rgb565(0xec, 0xd2, 0xa2),
+                 low = rgb565(0xb4, 0x8c, 0x58), seam = rgb565(0xa8, 0x7e, 0x4a),
+                 ring = rgb565(0xf4, 0xe2, 0xbc), ringLn = rgb565(0xc8, 0xa0, 0x68);
+  int yb = floorY(LOG_Z) + 4, yt = yb - LOG_H;
+  int x0 = floorX(-LOG_X, LOG_Z), x1 = floorX(LOG_X, LOG_Z);
+  g.fillEllipse((x0 + x1) / 2, yb + 1, (x1 - x0) / 2 + 6, 5, floorShade);  // shadow on the floor
+  g.fillRect(x0, yt, x1 - x0, LOG_H, wood);
+  g.fillRect(x0, yt, x1 - x0, 8, top);        // the top catches the light
+  g.fillRect(x0, yb - 6, x1 - x0, 6, low);    // the underside in shade
+  for (int i = 0; i < 9; i++) {               // bark seams along the log
+    int sx = x0 + 6 + (i * 37) % (x1 - x0 - 24), sy = yt + 10 + (i * 5) % 9;
+    g.hline(sx, sy, 10 + (i * 7) % 14, seam);
+  }
+  g.fillEllipse(x0 + 40, yt + 14, 4, 3, seam);  // a knot
+  g.fillEllipse(x0 + 40, yt + 14, 2, 1, low);
+  // left: a rough broken end
+  g.fillEllipse(x0, yt + LOG_H / 2, 6, LOG_H / 2, low);
+  g.fillEllipse(x0 + 1, yt + LOG_H / 2 - 1, 4, LOG_H / 2 - 3, wood);
+  // right: the sawn end with its rings
+  g.fillEllipse(x1, yt + LOG_H / 2, 8, LOG_H / 2, ringLn);
+  g.fillEllipse(x1, yt + LOG_H / 2, 7, LOG_H / 2 - 1, ring);
+  g.fillEllipse(x1, yt + LOG_H / 2, 4, LOG_H / 2 - 5, ringLn);
+  g.fillEllipse(x1, yt + LOG_H / 2, 3, LOG_H / 2 - 6, ring);
+  g.fillCircle(x1, yt + LOG_H / 2, 1, ringLn);
+}
+
 void App::drawRoam(Gfx &g, const Beetle &b, bool box, uint16_t soilCol, uint16_t soilTop) {
   if (box && roamAt) roamAt = ms;  // time stands still in the ZIP box
-  // a fallen log along the back, a few leaves, a jelly cup at the front
-  const uint16_t bark = rgb565(0x7a, 0x4a, 0x26), barkHi = rgb565(0x9c, 0x66, 0x38);
-  int ly = floorY(-0.62f);
-  g.fillRect(50, ly - 10, 140, 12, bark);
-  g.fillRect(50, ly - 10, 140, 2, barkHi);
-  g.fillCircle(50, ly - 4, 6, bark);
-  g.fillCircle(190, ly - 4, 6, rgb565(0xb8, 0x86, 0x50));
-  g.fillCircle(190, ly - 4, 3, rgb565(0x9c, 0x6a, 0x3a));
-  static const float LEAF[4][2] = {{0.55f, -0.3f}, {-0.4f, 0.05f}, {0.2f, 0.45f}, {0.8f, 0.3f}};
+  // a light log across the back, a few leaves, a jelly cup at the front
+  drawLog(g, shade(soilCol, 0.72f));
+  static const float LEAF[4][2] = {{0.55f, 0.0f}, {-0.4f, 0.1f}, {0.2f, 0.45f}, {0.8f, 0.3f}};
   for (auto &l : LEAF) {
     int x = floorX(l[0], l[1]), y = floorY(l[1]);
     float k = floorZoom(l[1]);
-    g.fillEllipse(x, y, (int)(6 * k), (int)(2 * k), rgb565(0xc8, 0x8a, 0x3a));
+    g.fillEllipse(x, y, (int)(6 * k), (int)(2.5f * k), rgb565(0xc8, 0x8a, 0x3a));
     g.hline(x - (int)(5 * k), y, (int)(10 * k), rgb565(0x8e, 0x5a, 0x26));
   }
   const float CUP_X = -0.72f, CUP_Z = 0.38f;
   auto cup = [&]() {
     int x = floorX(CUP_X, CUP_Z), y = floorY(CUP_Z);
-    g.fillEllipse(x, y, 12, 4, shade(soilCol, 0.7f));
-    g.fillRect(x - 11, y - 14, 22, 14, rgb565(0xf4, 0xf0, 0xe6));
-    g.fillEllipse(x, y - 14, 11, 4, b.hunger > 60 ? rgb565(0x90, 0x70, 0x60) : rgb565(0xe8, 0x50, 0x40));
+    g.fillEllipse(x, y, 12, 5, shade(soilCol, 0.7f));
+    g.fillRect(x - 11, y - 12, 22, 12, rgb565(0xf4, 0xf0, 0xe6));
+    g.fillEllipse(x, y - 12, 11, 5, b.hunger > 60 ? rgb565(0x90, 0x70, 0x60) : rgb565(0xe8, 0x50, 0x40));
   };
   if (rmZ > CUP_Z) cup();
-  int x = floorX(rmX, rmZ), y = floorY(rmZ);
+  // on the log the feet stand on its top, otherwise on the floor
+  int x = floorX(rmX, rmZ), y = floorY(rmZ) - (int)(rperch * (LOG_H - 6));
   float zoom = floorZoom(rmZ);
   float len = b.sizeMm * 62.0f / 172.0f * zoom;
   int lift = (int)rlift;
   if (lift > 0) {  // the shadow stays on the ground
     float k = 1 - lift / 90.0f;
-    g.fillEllipse(x, y, (int)(len * 0.4f * k), (int)(len * 0.1f * k) + 1, shade(soilCol, 0.72f));
+    g.fillEllipse(x, y, (int)(len * 0.4f * k), (int)(len * 0.13f * k) + 1, shade(soilCol, 0.72f));
   }
-  aura(g, x, y, (int)(len * 0.38f), elementOf(w, w.active), soilCol, soilCol, (int)(len * 0.08f), box ? 0 : ms);
+  uint16_t under = rperch > 0.5f ? rgb565(0xec, 0xd2, 0xa2) : soilCol;  // the log top or the floor
+  aura(g, x, y, (int)(len * 0.38f), elementOf(w, w.active), under, under, (int)(len * 0.1f), box ? 0 : ms);
   bool flying = rmode == RM_TAKEOFF || rmode == RM_FLY || rmode == RM_LAND;
   float flap = flying && !box ? 0.5f + 0.5f * sinf(ms / 22.0f) : -1;
-  int walkFrame = !box && rmode == RM_WALK ? (int)((ms / 200) & 1) : 0;
+  bool moving = rmode == RM_WALK || rmode == RM_CLIMB || rmode == RM_DOWN || (rmode == RM_PERCH && fabsf(rtx - rmX) > 0.03f);
+  int walkFrame = !box && moving ? (int)((ms / 200) & 1) : 0;
   drawBeetle3D(g, b.species, b.sizeMm, x, y, zoom, ryaw, ROAM_PITCH, walkFrame, flap, lift);
   if (rmZ <= CUP_Z) cup();
 }
@@ -2528,6 +2624,13 @@ void App::drawHome(Gfx &g) {
     int tw = Gfx::textWidth(sn, 1), x0 = CENTER - (tw + 18) / 2;
     drawIcon(g, elementIcon(elementOf(w, w.active)), x0 + 7, 65, 1);
     g.text(x0 + 18, 62, sn, C_INK, 1, LEFT);
+    if (b.redEye) {  // rare red eyes: a pair of red eyes after the species name
+      int ex = x0 + 18 + tw + 6;
+      for (int k = 0; k < 2; k++) {
+        g.fillCircle(ex + k * 7, 65, 3, C_INK);
+        g.fillCircle(ex + k * 7, 65, 2, rgb565(0xff, 0x1e, 0x1e));
+      }
+    }
   }
   // alerts
   uint8_t a = alertsFor(b);
@@ -2681,8 +2784,11 @@ void App::drawTrain(Gfx &g) {
 // between their horns, lift it high and slam it down; stag beetles rear up on
 // their back legs, grip with the jaws and toss the rival over.
 enum FightStyle : uint8_t { FS_PRY, FS_SHOVE, FS_CLAMP, FS_TOSS };
-static const FightStyle STYLE[SPECIES_COUNT] = {FS_PRY,  FS_SHOVE, FS_CLAMP, FS_CLAMP, FS_CLAMP,
-                                                FS_TOSS, FS_TOSS,  FS_TOSS,  FS_TOSS};
+// Added species: the Eupatorus pair and the Dragon horn prise like the Japanese
+// rhino, Actaeon and Goliath shove with their weight, Atlas and Grant clamp.
+static const FightStyle STYLE[SPECIES_COUNT] = {FS_PRY,  FS_SHOVE, FS_CLAMP, FS_CLAMP, FS_CLAMP, FS_TOSS, FS_TOSS,
+                                                FS_TOSS, FS_TOSS,  FS_PRY,   FS_SHOVE, FS_PRY,   FS_CLAMP, FS_TOSS,
+                                                FS_TOSS, FS_SHOVE, FS_TOSS,  FS_PRY,   FS_CLAMP, FS_TOSS};
 struct Pose {
   float dx = 0;    // towards the rival (attacker) or pushed back (defender)
   float tilt = 0;  // radians, nose up
@@ -3000,8 +3106,11 @@ void App::drawBattle(Gfx &g) {
     wingsAt(*d.ft, *d.po, d.x, d.left, z);
     if (d.ft->boss)  // a dungeon boss: a venomous creature
       drawCreature(g, (uint8_t)(d.ft->boss - 1), d.ft->sizeMm, d.x, foot, z, f, d.left, (int)d.po->lift);
-    else
+    else {
+      setRedEye(d.ft->redEye);
       drawSidePose(g, d.ft->species, d.ft->sizeMm, d.x, foot, z, f, d.left, d.po->tilt, (int)d.po->lift);
+      setRedEye(false);
+    }
   }
   if (dodge && t > CUT_SENSE + 0.1f && t < 0.9f) {
     int x = meAtt ? enX + 20 : meX - 20;
@@ -3391,6 +3500,12 @@ void App::drawDungeon(Gfx &g) {
   aura(g, CENTER, 119, len / 2 + 4, el, rgb565(0x5a, 0x50, 0x66), rgb565(0x3a, 0x32, 0x44), 0, ms);
   drawCreature(g, kind, (uint8_t)mm, CENTER + len / 2, 118, 1.15f, (ms / 400) & 1, false);
   drawIcon(g, IC_BOSS, 46, 68, 1);
+  // its weak element, so the player knows which beetle to bring
+  Element wk = weakTo(el);
+  g.text(190, 60, "WEAK TO", C_DIM, 1, MIDDLE);
+  g.fillCircle(190, 80, 10, EL_COLOR[wk]);
+  drawIcon(g, elementIcon(wk), 190, 80, 1);
+  g.text(190, 94, EL_NAME[wk], EL_COLOR[wk], 1, MIDDLE);
   g.roundRect(CENTER - 60, 134, 120, 16, 6, EL_COLOR[el]);
   drawIcon(g, elementIcon(el), CENTER - 50, 142, 1);
   g.text(CENTER + 8, 138, CREATURE_NAME[kind], C_BLACK, 1, MIDDLE);

@@ -46,7 +46,13 @@ struct Beetle {
   uint8_t trained[4];    // stat points earned by training (hp, atk, def, spd)
   uint16_t wins, losses;
   Cause cause;
+  // Added in version 14 (it sits in what was padding, so the size is the same).
+  uint8_t redEye;        // 1 = rare red-eyed beetle: a little stronger at everything
 };
+static_assert(sizeof(Beetle) == 112, "Beetle size is part of the save");
+// About one egg in 40 hatches a red-eyed beetle; as an adult its stats are 6% higher.
+constexpr int RED_EYE_ODDS = 40;
+constexpr float RED_EYE_MULT = 1.06f;
 
 struct BookEntry {
   uint8_t species, nameIdx, sizeMm, hp, atk, def, spd;
@@ -58,7 +64,8 @@ struct BookEntry {
 
 constexpr int SLOTS = 4;
 constexpr int BOOK_MAX = 48;
-constexpr uint32_t SAVE_MAGIC = 0xBEE71E0D;
+constexpr uint32_t SAVE_MAGIC = 0xBEE71E0E;
+constexpr uint32_t SAVE_MAGIC_V13 = 0xBEE71E0D;  // before red eyes and the 11 new species
 constexpr uint32_t SAVE_MAGIC_V12 = 0xBEE71E0C;  // before venomous bosses and the prize of the day
 constexpr uint32_t SAVE_MAGIC_V11 = 0xBEE71E0B;  // before the separate wall clock
 constexpr uint32_t SAVE_MAGIC_V10 = 0xBEE71E0A;  // before settings and the keeper's birthday

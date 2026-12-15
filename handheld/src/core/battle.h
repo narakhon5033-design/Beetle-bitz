@@ -21,6 +21,7 @@ struct Fighter {
   int8_t slot;      // owner's tank slot, -1 for CPU / remote beetles
   float injury;     // injury carried into the fight
   uint8_t boss;     // dungeon boss creature + 1 (0 = a beetle)
+  uint8_t redEye;   // rare red eyes (only drawn; the stats already include it)
 };
 
 // Compact form sent over the link cable.

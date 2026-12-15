@@ -277,7 +277,7 @@ static void threeAdults(World &w, uint32_t &t, uint8_t a, uint8_t b, uint8_t c) 
     w.ext2[i] = tmp.ext2[0];
     w.ext2[i].el = (uint8_t)((a + b * 2 + c * 3 + i * 5) % EL_COUNT + 1);  // NORMAL included
     w.ext2[i].dis = DZ_NONE;
-    w.slot[i].nameIdx = (uint8_t)(i * 3 + a);
+    w.slot[i].nameIdx = (uint8_t)((i * 3 + a) % NAME_COUNT);
     w.slot[i].stageAt = t - HOUR;
     w.slot[i].born = t - 3 * DAY;
   }
@@ -1281,6 +1281,42 @@ static void testRoam() {
     }
   }
   CHECK(a.scene == SC_HOME, "still home");
+  // within a few minutes it climbs the log and walks along the top
+  bool perched = false;
+  for (int i = 0; i < 900 && !perched; i++) {
+    ms += 200;
+    a.update(ms, 0);
+    perched = a.roamPerched();
+  }
+  CHECK(perched, "the beetle climbs onto the log");
+  for (int i = 0; i < 24; i++) {
+    ms += 200;
+    a.update(ms, 0);
+    if (i % 6 == 0) {
+      snprintf(nm, sizeof(nm), "56_perch_%d", i / 6);
+      shot(a, nm);
+    }
+  }
+  // every species on the log in the tank
+  for (int sp = 0; sp < SPECIES_COUNT; sp++) {
+    World ws;
+    uint32_t ts = t;
+    threeAdults(ws, ts, (uint8_t)sp, 0, 0);
+    ws.slot[0].sizeMm = SPECIES[sp].mmMax;
+    ws.slot[0].redEye = sp == 13;
+    HostPlatform ps(7);
+    ps.t = ts;
+    App as(ws, ps);
+    uint32_t m2 = 1000;
+    as.begin(m2);
+    for (int i = 0; i < 3; i++) m2 += 200, as.update(m2, 0);
+    as.forcePerch(0.1f, 0.5f);
+    m2 += 50;
+    as.update(m2, 0);
+    as.forcePerch(0.1f, 0.5f);
+    snprintf(nm, sizeof(nm), "57_log_%02d", sp);
+    shot(as, nm);
+  }
   // every species from eight sides, and flying
   static HostGfx g;
   for (int sp = 0; sp < SPECIES_COUNT; sp++) {
@@ -1294,6 +1330,68 @@ static void testRoam() {
     snprintf(nm, sizeof(nm), "50_sides_%d", sp);
     g.savePPM(outDir + nm + ".ppm");
   }
+}
+
+// Red eyes: about one egg in 40, a little stronger as an adult; old saves
+// clear the byte that used to be padding; a trade carries them.
+static void testRedEye() {
+  uint32_t t = makeTime(2026, 12, 20, 9, 0);
+  World w;
+  worldInit(w, t);
+  int red = 0;
+  const int N = 8000;
+  for (int i = 0; i < N; i++) {
+    placeEgg(w, 0, (uint8_t)(i % SPECIES_COUNT), 0, 0, t, (uint32_t)i * 2654435761u + 99);
+    red += w.slot[0].redEye;
+  }
+  float pc = 100.0f * red / N;
+  printf("red eyes: %.2f%% of %d eggs (aim %.1f%%)\n", pc, N, 100.0f / RED_EYE_ODDS);
+  CHECK(pc > 1.5f && pc < 3.6f, "red eyes are rare: %.2f%%", pc);
+  // same care, red eyes or not: the red-eyed adult is stronger at everything
+  uint32_t ta = t, tb = t;
+  World wa, wb;
+  worldInit(wa, ta);
+  worldInit(wb, tb);
+  placeEgg(wa, 0, 3, 0, 0, ta, 1);
+  placeEgg(wb, 0, 3, 0, 0, tb, 1);
+  wa.slot[0].redEye = 0;
+  wb.slot[0].redEye = 1;
+  ta += 10, tb += 10;
+  hatchEggs(wa, ta);
+  hatchEggs(wb, tb);
+  CHECK(wb.slot[0].redEye == 1 && wb.slot[0].stage == LARVA, "hatching keeps red eyes");
+  for (int h = 0; h < 24 * 3 && (wa.slot[0].stage != ADULT || wb.slot[0].stage != ADULT); h += 4) {
+    ta += 4 * HOUR, tb += 4 * HOUR;
+    worldCatchUp(wa, ta, 42);
+    worldCatchUp(wb, tb, 42);
+    careWell(wa, wa.slot[0]);
+    careWell(wb, wb.slot[0]);
+  }
+  const Beetle &na = wa.slot[0], &rb = wb.slot[0];
+  printf("red eyes: normal %d/%d/%d/%d, red %d/%d/%d/%d\n", na.hp, na.atk, na.def, na.spd, rb.hp, rb.atk, rb.def, rb.spd);
+  CHECK(na.stage == ADULT && rb.stage == ADULT, "both grew up %d %d", na.stage, rb.stage);
+  CHECK(rb.hp > na.hp && rb.atk > na.atk && rb.def >= na.def && rb.spd >= na.spd && rb.hp < na.hp * 1.12f,
+        "red eyes: a little higher stats");
+  // a version 13 save: the padding byte may hold junk, it loads as no red eyes
+  World old = wb;
+  old.magic = SAVE_MAGIC_V13;
+  old.slot[0].redEye = 0x5a;
+  CHECK(worldLoad(old, sizeof(World)) && old.magic == SAVE_MAGIC && old.slot[0].redEye == 0 &&
+            old.rareQ[0] == wb.rareQ[0] && old.pityLoss == wb.pityLoss,
+        "a version 13 save loads without red eyes");
+  // a red-eyed beetle in a fight keeps its red eyes
+  Fighter f = fighterFromBeetle(rb, 0, 1);
+  CHECK(f.redEye == 1, "fighters keep red eyes");
+  // a picture: the tank with a red-eyed beetle, and one in a fight
+  HostPlatform p(3);
+  p.t = tb;
+  wb.lastSim = tb;
+  App a(wb, p);
+  uint32_t ms = 1000;
+  a.begin(ms);
+  for (int i = 0; i < 5; i++) ms += 200, a.update(ms, 0);
+  a.forcePerch(0.0f, -0.3f);
+  shot(a, "58_red_eye");
 }
 
 // Settings, the keeper's name and birthday, and the birthday party.
@@ -1608,6 +1706,7 @@ int main(int argc, char **argv) {
   testStory();
   testScenes();
   testRoam();
+  testRedEye();
   testKeeper();
   testBosses();
   testTrade();

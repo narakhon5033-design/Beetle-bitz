@@ -24,6 +24,10 @@ const FoodInfo FOODS[FOOD_COUNT] = {
 //   Hercules 172, Neptune 160, Caucasus 130, Giraffe stag 124, Black bull
 //   (Dorcus titanus) 111, Sambar (Odontolabis) 106, Japanese rhino 88,
 //   Saw stag 85, Thai kwang (Xylotrupes) 75.
+// Added in version 14 (records, approximate): Actaeon 135, Atlas 120,
+//   Goliath 110, Metallifer 99, Siva 95, Five-horned 90, Grant 85, Golden
+//   stag (Allotopus moellenkampi) 80, Rainbow stag 70, Rabbit-ear rhino
+//   (Eupatorus birmanicus) 62, Dragon-horn flower beetle (Dicronocephalus) 40.
 const Species SPECIES[SPECIES_COUNT] = {
     {"JAPAN RHINO", "ด้วงกว่างญี่ปุ่น", true, EARTH, 100, 24, 22, 20, SOIL, 7, 40, 88,
      HEX(0x5c1a10), HEX(0x8e2416), HEX(0x4a140b), SH_FORK, FX_DEFDOWN, "FORK LIFT"},
@@ -43,6 +47,28 @@ const Species SPECIES[SPECIES_COUNT] = {
      HEX(0x5c2a12), HEX(0x6e3416), HEX(0x4a200d), SH_SAW, FX_BLEED, "SAW JAW"},
     {"SAMBAR STAG", "ด้วงคีมสมัน", false, WATER, 92, 28, 19, 25, KINSHI, 6, 45, 106,
      HEX(0x1c1512), HEX(0x3a2a18), HEX(0x2a1a10), SH_ANTLER, FX_MULTI, "ANTLER HOOK"},
+    {"RABBIT EAR", "ด้วงกว่างซางหูกระต่าย", true, WIND, 92, 26, 20, 24, SOIL, 6, 38, 62,
+     HEX(0x161210), HEX(0xa8743a), HEX(0x161210), SH_RABBIT, FX_DOUBLE, "EAR HOOK"},
+    {"ACTAEON", "ด้วงกว่างช้างแอคเตียน", true, EARTH, 125, 28, 28, 10, SOIL, 9, 50, 135,
+     HEX(0x0e0d0c), HEX(0x161412), HEX(0x0e0d0c), SH_ACTAEON, FX_HEAVY, "TITAN PRESS"},
+    {"FIVE HORN", "ด้วงกว่างซางห้าเขา", true, FIRE, 98, 27, 21, 22, SOIL, 6, 45, 90,
+     HEX(0x17120e), HEX(0xc49a4e), HEX(0x17120e), SH_FIVE, FX_MULTI, "FIVE SPEAR"},
+    {"ATLAS", "ด้วงกว่างสามเขาแอตลาส", true, THUNDER, 100, 29, 21, 19, SOIL, 6, 50, 120,
+     HEX(0x111511), HEX(0x23301f), HEX(0x111511), SH_ATLAS, FX_ALL, "ATLAS CLAMP"},
+    {"GOLDEN STAG", "ด้วงคีมทองกาญจน์", false, LIGHT, 88, 26, 22, 25, KINSHI, 7, 40, 80,
+     HEX(0x1a1410), HEX(0xe2b232), HEX(0x1a1410), SH_GOLDSTAG, FX_PIERCE, "GOLD FANG"},
+    {"SIVA STAG", "ด้วงคีมชิว่า", false, DARK, 92, 28, 20, 24, KINSHI, 6, 42, 95,
+     HEX(0x15110e), HEX(0xc87a2a), HEX(0x1e1510), SH_SIVA, FX_BLEED, "SIVA SLASH"},
+    {"GOLIATH", "ด้วงดอกไม้โกไลแอต", true, LIGHT, 118, 25, 27, 14, PROTEIN, 6, 50, 110,
+     HEX(0x1a1410), HEX(0x6a3a22), HEX(0x1a1410), SH_GOLIATH, FX_STUN, "GIANT SLAM"},
+    {"RAINBOW STAG", "ด้วงคีมสายรุ้ง", false, WATER, 86, 25, 21, 28, KINSHI, 8, 25, 70,
+     HEX(0x2a9a50), HEX(0xb0442a), HEX(0xc07a30), SH_RAINBOW, FX_DRAIN, "PRISM GRIP"},
+    {"DRAGON HORN", "ด้วงดอกไม้เขามังกร", true, WIND, 85, 24, 19, 30, SOIL, 5, 22, 40,
+     HEX(0x7a3e22), HEX(0xd6ccae), HEX(0x8a4a2a), SH_DRAGON, FX_PIERCE, "DRAGON HOOK"},
+    {"GRANT HERC", "ด้วงกว่างเฮอร์คิวลีสแกรนติ", true, EARTH, 108, 27, 23, 17, SOIL, 7, 50, 85,
+     HEX(0x15110f), HEX(0xcdc7ac), HEX(0x15110f), SH_GRANT, FX_HEAVY, "DESERT THROW"},
+    {"METALLIFER", "ด้วงคีมเมทาลิเฟอร์", false, THUNDER, 86, 29, 17, 27, KINSHI, 6, 30, 99,
+     HEX(0x6e6a26), HEX(0x8c7c30), HEX(0x6a5a22), SH_METAL, FX_PIERCE, "LONG REACH"},
 };
 
 // Big male L3 grubs. Weights and head widths from breeder records
@@ -59,6 +85,17 @@ const LarvaInfo GRUB[SPECIES_COUNT] = {
     {90, 11, 35, HEX(0xd08a34), HEX(0xf4eed8), HEX(0x94866e), false},   // Black bull (Dorcus titanus)
     {75, 9, 20, HEX(0xdca040), HEX(0xf6f0dc), HEX(0x9c8e76), false},    // Saw stag
     {90, 11, 30, HEX(0xcc8430), HEX(0xf4ecd4), HEX(0x968870), false},   // Sambar (Odontolabis)
+    {90, 11, 30, HEX(0xa86028), HEX(0xf0e6c8), HEX(0x6a6258), true},    // Rabbit-ear rhino (Eupatorus)
+    {150, 17, 180, HEX(0x9a5224), HEX(0xf2e8cc), HEX(0x5a524a), true},  // Actaeon: the heaviest grubs
+    {110, 13, 50, HEX(0xa86028), HEX(0xf0e6c8), HEX(0x6a6258), true},   // Five-horned rhino
+    {125, 15, 100, HEX(0x6e3c1c), HEX(0xeee2c2), HEX(0x5e564e), true},  // Atlas
+    {80, 10, 25, HEX(0xdca040), HEX(0xf6f0dc), HEX(0x9c8e76), false},   // Golden stag (Allotopus)
+    {90, 11, 30, HEX(0xcc8430), HEX(0xf4ecd4), HEX(0x968870), false},   // Siva stag (Odontolabis)
+    {140, 15, 100, HEX(0x7a4a24), HEX(0xeee6d0), HEX(0x5a524a), true},  // Goliath (fed protein)
+    {75, 10, 25, HEX(0xd89a3a), HEX(0xf6f0dc), HEX(0x9a8c74), false},   // Rainbow stag
+    {50, 6, 5, HEX(0x8a5a2c), HEX(0xefe6cc), HEX(0x6a6258), true},      // Dragon-horn flower beetle
+    {110, 13, 60, HEX(0xa8582a), HEX(0xf2e8cc), HEX(0x5a524a), true},   // Grant's Hercules
+    {80, 10, 22, HEX(0xdca040), HEX(0xf6f0dc), HEX(0x9c8e76), false},   // Metallifer
 };
 
 const StorySkill STORY_SKILL[STORY_SKILLS] = {

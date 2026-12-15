@@ -19,6 +19,12 @@ inline bool elBeats(Element a, Element d) {
   if (a == DARK) return d == LIGHT;
   return d < LIGHT && t[a] == d;
 }
+// The element that beats e (NORMAL: none, returns NORMAL).
+inline Element weakTo(Element e) {
+  for (int a = 0; a < EL_BASIC; a++)
+    if (elBeats((Element)a, e)) return (Element)a;
+  return NORMAL;
+}
 // Element skills: 1.5x on a weak element, 0.7x on a strong one.
 inline float elMult(Element atk, Element def) {
   if (atk == NORMAL) return 1.25f;   // gets through every element
@@ -50,7 +56,10 @@ enum Shape : uint8_t {
   // horn beetles
   SH_FORK, SH_TWIN, SH_THREE, SH_LONG, SH_TRIDENT,
   // stag beetles
-  SH_GIRAFFE, SH_BULL, SH_SAW, SH_ANTLER
+  SH_GIRAFFE, SH_BULL, SH_SAW, SH_ANTLER,
+  // added in version 14
+  SH_RABBIT, SH_ACTAEON, SH_FIVE, SH_ATLAS, SH_GOLDSTAG, SH_SIVA, SH_GOLIATH, SH_RAINBOW, SH_DRAGON,
+  SH_GRANT, SH_METAL
 };
 
 struct Species {
@@ -67,7 +76,10 @@ struct Species {
   Special fx;
   const char *skill;
 };
-constexpr int SPECIES_COUNT = 9;
+constexpr int SPECIES_COUNT = 20;
+// Story mode rivals come from the first nine species: its 50 stages were
+// tuned with them, so adding species does not change their difficulty.
+constexpr int STORY_SPECIES = 9;
 extern const Species SPECIES[SPECIES_COUNT];
 
 // Larva (grub) of each species, for a big male at the end of the 3rd instar

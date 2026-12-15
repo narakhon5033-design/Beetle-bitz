@@ -137,9 +137,12 @@ class App {
   void drawBirthday(Gfx &g);
 
   // the grown beetle roaming its 3D tank (not saved)
-  enum : uint8_t { RM_IDLE, RM_WALK, RM_TAKEOFF, RM_FLY, RM_LAND };
+  // CLIMB / PERCH / DOWN: up onto the log at the back, along it, and down again
+  enum : uint8_t { RM_IDLE, RM_WALK, RM_TAKEOFF, RM_FLY, RM_LAND, RM_CLIMB, RM_PERCH, RM_DOWN };
   float rmX = 0, rmZ = 0, ryaw = 0, rtx = 0, rtz = 0, rlift = 0;
-  uint8_t rmode = 0, roamWalks = 0;
+  float rperch = 0;  // 0 = on the floor, 1 = standing on top of the log
+  bool rToLog = false;
+  uint8_t rmode = 0, roamWalks = 0, roamPerchWalks = 0;
   uint32_t roamAt = 0, rmodeAt = 0, roamSeed = 1;
   void roamStep();
   void drawRoam(Gfx &g, const Beetle &b, bool box, uint16_t soilCol, uint16_t soilTop);
@@ -218,6 +221,11 @@ class App {
   }
   bool inChallenge() const { return scene == SC_BATTLE && inChal; }
   void restartRound() { nextBattleRound(); }
+  // desktop tests: the tank beetle on the log
+  bool roamPerched() const { return rmode == RM_PERCH; }
+  void forcePerch(float x, float yaw) {
+    rmode = RM_PERCH, rperch = 1, rmZ = -0.32f, rmX = rtx = x, ryaw = yaw, rlift = 0;
+  }
 
  private:
   void go(Scene s);

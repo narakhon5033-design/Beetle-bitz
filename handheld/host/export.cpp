@@ -7,8 +7,11 @@
 
 using namespace bb;
 
-static const char *const ROLE[] = {"body", "elytra", "horn", "leg", "eye", "seam", "hair", "gold", "spot", "black"};
-static const char *const KEY[] = {"jp", "sg", "cc", "hc", "nt", "gf", "kt", "fl", "sm"};
+static const char *const ROLE[] = {"body", "elytra", "horn", "leg", "eye", "seam",
+                                   "hair", "gold", "spot", "black", "white", "green"};
+static const char *const KEY[] = {"jp", "sg", "cc", "hc", "nt", "gf", "kt", "fl", "sm", "rb",
+                                  "ac", "fv", "at", "gs", "sv", "go", "rw", "dr", "gr", "mt"};
+static_assert(sizeof(KEY) / sizeof(KEY[0]) == SPECIES_COUNT, "a file name for every species");
 
 struct Sheet : Gfx {
   static constexpr int W = 1080, H = 300;

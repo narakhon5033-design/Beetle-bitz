@@ -91,9 +91,13 @@ static void ownEquipped(World &w) {
 // the compiler put after its last field.
 static bool savedUpTo(uint32_t n, uint32_t off) { return n >= off && n <= ((off + 3) & ~3u); }
 
-bool worldLoad(World &w, uint32_t n) {
+static bool worldLoadAny(World &w, uint32_t n) {
   bool ok = false;
   if (w.magic == SAVE_MAGIC && n == sizeof(World)) return true;
+  if (w.magic == SAVE_MAGIC_V13 && n == sizeof(World)) {  // same layout; worldLoad clears the red-eye byte
+    w.magic = SAVE_MAGIC;
+    return true;
+  }
   if (w.magic == SAVE_MAGIC_V12 && savedUpTo(n, offsetof(World, pityLoss))) {
     n = offsetof(World, pityLoss);
     memset((uint8_t *)&w + n, 0, sizeof(World) - n);
@@ -155,6 +159,15 @@ bool worldLoad(World &w, uint32_t n) {
   return true;
 }
 
+bool worldLoad(World &w, uint32_t n) {
+  bool old = w.magic != SAVE_MAGIC;
+  if (!worldLoadAny(w, n)) return false;
+  // before version 14 the red-eye byte was padding: clear whatever was there
+  if (old)
+    for (int i = 0; i < SLOTS; i++) w.slot[i].redEye = 0;
+  return true;
+}
+
 void setActive(World &w, int i, uint32_t now) {
   i = i < 0 ? 0 : i % SLOTS;
   if (i == w.active) return;
@@ -180,6 +193,7 @@ void placeEgg(World &w, int i, uint8_t species, uint8_t el, uint8_t nameIdx, uin
   memset(&w.ext[i], 0, sizeof(w.ext[i]));
   slotNew(w, i, rnd);
   w.ext2[i].el = (uint8_t)(el % EL_COUNT + 1);
+  b.redEye = ((rnd * 2246822519u + 0x9e37u) >> 16) % RED_EYE_ODDS == 0;
   w.lv[i] = 1;
   w.exp[i] = 0;
 }
@@ -219,7 +233,9 @@ int hatchEggs(World &w, uint32_t now) {
   for (int i = 0; i < SLOTS; i++) {
     Beetle &b = w.slot[i];
     if (b.stage != EGG || now < b.stageAt + EGG_HATCH_S) continue;
+    uint8_t red = b.redEye;
     startLarva(b, b.species, b.nameIdx, now);
+    b.redEye = red;
     got = i;
   }
   return got;
@@ -674,8 +690,9 @@ static void becomeAdult(Beetle &b, uint32_t now, uint32_t &rng) {
   const Species &s = SPECIES[b.species];
   float q = careQuality(b);           // 0..1
   float mult = 0.85f + 0.20f * q;     // good care: up to +5%, bad care: -15%
+  float red = b.redEye ? RED_EYE_MULT : 1.0f;  // rare red eyes: a little better at everything
   auto st = [&](uint8_t base, float g) {
-    float v = base * mult + g;
+    float v = (base * mult + g) * red;
     return (uint8_t)clampf(v, 1, 255);
   };
   b.hp = st(s.hp, b.gHp);

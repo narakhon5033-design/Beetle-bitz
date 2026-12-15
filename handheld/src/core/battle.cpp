@@ -29,6 +29,7 @@ Fighter fighterFromBeetle(const Beetle &be, int8_t slot, uint8_t el) {
   f.defMult = 1;
   f.slot = slot;
   f.injury = be.injury;
+  f.redEye = be.redEye;
   return f;
 }
 
@@ -118,7 +119,7 @@ Fighter bossFighter(uint32_t now, int team) {
 Fighter storyFighter(int s, int idx, int team) {
   Beetle be;
   memset(&be, 0, sizeof(be));
-  be.species = (uint8_t)((s * 7 + idx * 3 + 2) % SPECIES_COUNT);
+  be.species = (uint8_t)((s * 7 + idx * 3 + 2) % STORY_SPECIES);
   be.nameIdx = (uint8_t)((s * 5 + idx) % NAME_COUNT);
   const Species &sp = SPECIES[be.species];
   // stage 1 is easy, stage 50 is tougher than the gold ring league

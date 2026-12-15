@@ -1,4 +1,4 @@
-// 3D body plans for all nine species. Shapes are in model units (about one
+// 3D body plans for all twenty species. Shapes are in model units (about one
 // sprite pixel each at full size): x forward to the head, y to the beetle's
 // left, z up, feet on z = -6. See docs/ANATOMY.th.md for the notes behind them.
 #pragma once
@@ -34,6 +34,8 @@ void setSkin(uint8_t skin);
 // Flight for the models drawn next: 0 = wing covers shut, otherwise the
 // covers lift and the wings beat (flap 0..1 is the wing beat). Set back to 0.
 void setFlight(bool on, float flap);
+// Rare red eyes for the models drawn next. Set back to false afterwards.
+void setRedEye(bool on);
 void buildModel(Model3D &m, uint8_t species, bool pupa, bool dead, int legPhase);
 // Same for any body plan and colours (used for species not in the game yet).
 // spots: sparse black spots on the wing covers, like a Hercules.
