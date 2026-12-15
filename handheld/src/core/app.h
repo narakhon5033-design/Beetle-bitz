@@ -14,11 +14,11 @@ namespace bb {
 enum Scene : uint8_t {
   SC_HOME, SC_STATUS, SC_FOOD, SC_TRAIN_PICK, SC_TRAIN, SC_TRAIN_DONE, SC_ARENA,
   SC_LINK_ROLE, SC_LINK_WAIT, SC_BATTLE, SC_BATTLE_END, SC_BOOK, SC_TANK, SC_NEW,
-  SC_CLOCK, SC_CONFIRM, SC_PLAY, SC_GAME, SC_GAME_END, SC_BAG
+  SC_CLOCK, SC_CONFIRM, SC_PLAY, SC_GAME, SC_GAME_END, SC_BAG, SC_SKILLS
 };
 
 enum MenuItem : uint8_t {
-  M_STATUS, M_FEED, M_WATER, M_CLEAN, M_ZIP, M_PLAY, M_TRAIN, M_ARENA, M_LINK, M_BOOK, M_TANK, M_CLOCK, M_COUNT
+  M_STATUS, M_FEED, M_WATER, M_CLEAN, M_HEAL, M_ZIP, M_PLAY, M_BAG, M_SKILL, M_TRAIN, M_ARENA, M_LINK, M_BOOK, M_TANK, M_CLOCK, M_COUNT
 };
 
 class App {
@@ -73,7 +73,8 @@ class App {
   // strong skills (GRAB, the species' special) need a timing press on a
   // sliding marker instead: the stronger the skill, the smaller and faster.
   bool inSkill = false;
-  uint8_t skillSel = 0, skill = 0;  // 0 RAM, 1 GRAB, 2 special
+  uint8_t skillSel = 0, skill = 0;  // card picked (0..3) and its SkillId
+  uint8_t skSlot = 0;               // SKILL menu: which equipped slot is being changed
   float zoneC = 0.5f, zoneW = 0.25f, slideSpd = 1.0f;
   float slidePos() const;
   Challenge chal = CH_SHAKE;
@@ -167,6 +168,8 @@ class App {
   void drawTank(Gfx &g);
   void drawTrain(Gfx &g);
   void drawBag(Gfx &g);
+  void drawSkills(Gfx &g);
+  void drawDisaster(Gfx &g, uint8_t dis);
   void drawList(Gfx &g, const char *title, const char *const *items, int n, int selIdx);
   // Two big picture tiles side by side; the picked one is framed in gold.
   void drawChoice2(Gfx &g, const char *title, uint8_t icon0, const char *label0, uint8_t icon1,

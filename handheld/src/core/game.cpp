@@ -19,14 +19,61 @@ static uint32_t xs(uint32_t &s) {
 const char *const ITEM_NAME[IT_COUNT] = {"SUPER FOOD", "SPRING WATER", "VITAMIN", "SKIN PAINT", "TIME BOOST"};
 const char *const SKIN_NAME[SKIN_COUNT] = {"NATURAL", "GOLD", "SAPPHIRE", "PEARL"};
 
-bool worldLoad(World &w, uint32_t n) {
-  if (w.magic == SAVE_MAGIC && n == sizeof(World)) return true;
-  if (w.magic == SAVE_MAGIC_V3 && n == offsetof(World, ext)) {
-    memset((uint8_t *)&w + n, 0, sizeof(World) - n);
-    w.magic = SAVE_MAGIC;
-    return true;
+const char *const DISASTER_NAME[DZ_COUNT] = {"", "FLOOD!", "HEAT WAVE!", "ANTS!", "EARTHQUAKE!"};
+
+const SkillDef SKILLS[SK_COUNT] = {
+    {1, S_TACKLE}, {1, S_GUARD}, {2, S_GRAB}, {2, S_ELEM1}, {3, S_SPECIAL}, {4, S_ELEM2}, {4, S_CRIT},
+};
+
+// Card-sized names (at most 7 letters) for the element skills.
+static const char *const EL_SHORT1[EL_COUNT] = {"ROCK", "AQUA", "GUST", "EMBER", "SPARK", "FLASH", "SHADOW"};
+static const char *const EL_SHORT2[EL_COUNT] = {"QUAKE", "TIDAL", "TORNADO", "INFERNO", "BOLT", "HOLY", "NIGHT"};
+
+const char *skillName(uint8_t species, uint8_t el, uint8_t id, bool shortName) {
+  bool rhino = SPECIES[species % SPECIES_COUNT].horn;
+  el %= EL_COUNT;
+  switch (id) {
+    case SK_RAM: return "RAM";
+    case SK_GUARD: return "GUARD";
+    case SK_GRIP: return rhino ? "LIFT" : "PINCH";
+    case SK_ELEM1: return shortName ? EL_SHORT1[el] : EL_SKILL1[el];
+    case SK_SPECIAL: return shortName ? "SPECIAL" : SPECIES[species % SPECIES_COUNT].skill;
+    case SK_ELEM2: return shortName ? EL_SHORT2[el] : EL_SKILL2[el];
+    default: return shortName ? "CRUSH" : rhino ? "HORN CRUSH" : "JAW BREAK";
   }
-  return false;
+}
+
+void slotNew(World &w, int i, uint32_t rnd) {
+  memset(&w.ext2[i], 0, sizeof(w.ext2[i]));
+  w.ext2[i].el = (uint8_t)(rnd % EL_COUNT + 1);
+  static const uint8_t START[4] = {SK_RAM, SK_ELEM1, SK_SPECIAL, SK_ELEM2};
+  memcpy(w.ext2[i].equip, START, 4);
+}
+
+bool worldLoad(World &w, uint32_t n) {
+  bool ok = false;
+  if (w.magic == SAVE_MAGIC && n == sizeof(World)) return true;
+  if (w.magic == SAVE_MAGIC_V4 && n == offsetof(World, ext2)) ok = true;
+  if (w.magic == SAVE_MAGIC_V3 && n == offsetof(World, ext)) ok = true;
+  if (!ok) return false;
+  memset((uint8_t *)&w + n, 0, sizeof(World) - n);
+  w.magic = SAVE_MAGIC;
+  // beetles from before elements: give each one now
+  for (int i = 0; i < SLOTS; i++) slotNew(w, i, w.lastSim * 2654435761u + i * 40503u + w.slot[i].born);
+  return true;
+}
+
+bool fixDisaster(World &w, int i) {
+  if (!w.ext2[i].dis) return false;
+  w.ext2[i].dis = DZ_NONE;
+  w.ext2[i].disHits = 0;
+  return true;
+}
+
+bool healBeetle(Beetle &b) {
+  if (b.injury <= 0 || b.stage == DEAD || b.stage == EMPTY) return false;
+  b.injury = b.injury > 50 ? b.injury - 50 : 0;
+  return true;
 }
 
 bool zipToggle(World &w, int i, uint32_t now) {
@@ -115,6 +162,7 @@ void worldInit(World &w, uint32_t now) {
   memset(&w, 0, sizeof(w));
   w.magic = SAVE_MAGIC;
   w.lastSim = now;
+  for (int i = 0; i < SLOTS; i++) slotNew(w, i, now * 2654435761u + i * 40503u);
 }
 
 void startLarva(Beetle &b, uint8_t species, uint8_t nameIdx, uint32_t now) {
@@ -124,7 +172,7 @@ void startLarva(Beetle &b, uint8_t species, uint8_t nameIdx, uint32_t now) {
   b.nameIdx = nameIdx;
   b.born = b.stageAt = now;
   b.food = SOIL;
-  b.foodLeft = 70;
+  b.foodLeft = 45;  // feed it at least once before it pupates
   b.moist = 60;
 }
 
@@ -256,6 +304,7 @@ void archiveDead(World &w, int i) {
   if (w.slot[i].stage == DEAD) {
     memset(&w.slot[i], 0, sizeof(Beetle));
     memset(&w.ext[i], 0, sizeof(w.ext[i]));
+    memset(&w.ext2[i], 0, sizeof(w.ext2[i]));
   }
 }
 
@@ -293,6 +342,41 @@ uint8_t alertsFor(const Beetle &b) {
   return a;
 }
 
+// Disasters: about one every 6 hours per tank. Left alone, one hurts the
+// beetle every 20 minutes and passes after an hour.
+static uint8_t stepDisaster(World &w, int i, uint32_t now, uint32_t &rng) {
+  Beetle &b = w.slot[i];
+  World::SlotExt2 &e = w.ext2[i];
+  if (b.stage != LARVA && b.stage != PUPA && b.stage != ADULT) {
+    e.dis = DZ_NONE;
+    return 0;
+  }
+  if (!e.dis) {
+    if (xs(rng) % 360 != 0) return 0;
+    e.dis = (uint8_t)(1 + xs(rng) % (DZ_COUNT - 1));
+    e.disAt = now;
+    e.disHits = 0;
+    return AL_DISASTER;
+  }
+  uint32_t mins = (now - e.disAt) / 60;
+  if (mins >= (uint32_t)(e.disHits + 1) * 20 && e.disHits < 3) {
+    e.disHits++;
+    b.injury = clampf(b.injury + (b.stage == PUPA ? 14 : 10), 0, 100);
+    if (e.dis == DZ_FLOOD && b.stage == LARVA) b.moist = clampf(b.moist + 15, 0, 100);
+    if (e.dis == DZ_HEAT && b.stage == LARVA) b.heat = clampf(b.heat + 15, 0, 100);
+    if (e.dis == DZ_QUAKE) b.stress = clampf(b.stress + 10, 0, 100);
+  }
+  if (mins >= 60) {  // it passes by itself, the harm is done
+    e.dis = DZ_NONE;
+    e.disHits = 0;
+  }
+  if (b.injury >= 100) {
+    killBeetle(w, b, C_HURT, now);
+    return AL_DIED;
+  }
+  return 0;
+}
+
 // One simulated minute for one beetle. Returns event alerts.
 static uint8_t stepMinute(World &w, Beetle &b, uint32_t now, uint32_t &rng) {
   const float H = 1.0f / 60.0f;  // fraction of an hour
@@ -300,8 +384,8 @@ static uint8_t stepMinute(World &w, Beetle &b, uint32_t now, uint32_t &rng) {
     const FoodInfo &f = FOODS[b.food];
     const Species &s = SPECIES[b.species];
     bool eating = b.foodLeft > 0;
-    b.foodLeft = clampf(b.foodLeft - 5.0f * f.grow * H, 0, 100);  // ~20 h per refill
-    b.moist = clampf(b.moist - 3.3f * H, 0, 100);
+    b.foodLeft = clampf(b.foodLeft - 12.0f * f.grow * H, 0, 100);  // a refill lasts ~5 h
+    b.moist = clampf(b.moist - 7.0f * H, 0, 100);
     b.heat = clampf(b.heat - 1.5f * H, 0, 100);
     b.dirt = clampf(b.dirt + 2.5f * H, 0, 100);
     b.stress = clampf(b.stress - 2.0f * H, 0, 100);
@@ -320,7 +404,8 @@ static uint8_t stepMinute(World &w, Beetle &b, uint32_t now, uint32_t &rng) {
 
     if (eating) {
       float pref = (b.food == s.pref) ? 1.3f : 1.0f;
-      b.growth += LARVA_GROW_PER_HOUR * f.grow * (goodMoist ? 1.0f : 0.5f) * H;
+      float hurt = 1.0f - b.injury / 200.0f;  // an injured larva grows slower
+      b.growth += LARVA_GROW_PER_HOUR * f.grow * (goodMoist ? 1.0f : 0.5f) * hurt * H;
       float k = pref * care * H * LARVA_STAT_RATE;
       b.gHp += f.gHp * k;
       b.gAtk += f.gAtk * k;
@@ -363,7 +448,7 @@ static uint8_t stepMinute(World &w, Beetle &b, uint32_t now, uint32_t &rng) {
     const Species &s = SPECIES[b.species];
     b.hunger = clampf(b.hunger + (100.0f / 26.0f) * H, 0, 100);
     b.tHunger = b.hunger >= 100 ? b.tHunger + 1 : 0;
-    b.injury = clampf(b.injury - (b.hunger < 70 ? 3.0f : 0.5f) * H, 0, 100);
+    // injuries no longer heal by themselves: use HEAL
     b.stamina = clampf(b.stamina + H / 3.0f, 0, 3);
     if (b.tHunger > 12 * 60) {
       killBeetle(w, b, C_HUNGER, now);
@@ -390,10 +475,16 @@ uint8_t worldCatchUp(World &w, uint32_t now, uint32_t seed) {
   while (now - w.lastSim >= MIN) {
     w.lastSim += MIN;
     for (int i = 0; i < SLOTS; i++)
-      if (!zipped(w, i)) ev |= stepMinute(w, w.slot[i], w.lastSim, rng);  // boxed: time stands still
+      if (!zipped(w, i)) {  // boxed: time stands still
+        ev |= stepMinute(w, w.slot[i], w.lastSim, rng);
+        ev |= stepDisaster(w, i, w.lastSim, rng);
+      }
   }
   for (int i = 0; i < SLOTS; i++)
-    if (!zipped(w, i)) ev |= alertsFor(w.slot[i]);
+    if (!zipped(w, i)) {
+      ev |= alertsFor(w.slot[i]);
+      if (w.ext2[i].dis) ev |= AL_DISASTER;
+    }
   return ev;
 }
 

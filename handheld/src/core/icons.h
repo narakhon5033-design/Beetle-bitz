@@ -40,10 +40,26 @@ enum Icon : uint8_t {
   IC_SCISSORS,
   IC_SHAKE,
   IC_TAP,
+  IC_HEAL,
+  IC_SKILL,
+  IC_SHIELD,
+  IC_EL_EARTH,
+  IC_EL_WIND,
+  IC_EL_FIRE,
+  IC_EL_THUNDER,
+  IC_EL_LIGHT,
+  IC_EL_DARK,
+  IC_FLOOD,
+  IC_HEAT,
+  IC_QUAKE,
   IC_COUNT
 };
 
 // Draws icon `id` centred on (cx, cy), each icon pixel scale x scale.
 void drawIcon(Gfx &g, Icon id, int cx, int cy, int scale);
+// Same, with every colour faded towards bg by `fade` (0 = full, 1 = gone).
+void drawIconFaded(Gfx &g, Icon id, int cx, int cy, int scale, float fade, uint16_t bg);
+// Picture for an element.
+Icon elementIcon(uint8_t el);
 
 }  // namespace bb

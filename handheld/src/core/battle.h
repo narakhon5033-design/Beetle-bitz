@@ -12,6 +12,7 @@ constexpr int REEL = 8;
 
 struct Fighter {
   uint8_t species, nameIdx, sizeMm;
+  Element el;       // this beetle's own element
   int16_t hp, maxHp;
   uint8_t atk, def, spd;
   float defMult;
@@ -23,7 +24,7 @@ struct Fighter {
 
 // Compact form sent over the link cable.
 struct FighterWire {
-  uint8_t species, nameIdx, hp, atk, def, spd, injury, sizeMm;
+  uint8_t species, nameIdx, hp, atk, def, spd, injury, sizeMm, el;
 };
 
 struct HitEvent {
@@ -45,7 +46,7 @@ struct Battle {
   uint8_t pw[2];    // shake power this round, 0..100 (+0..30% damage)
 };
 
-Fighter fighterFromBeetle(const Beetle &b, int8_t slot);
+Fighter fighterFromBeetle(const Beetle &b, int8_t slot, uint8_t el = 0);
 Fighter fighterFromWire(const FighterWire &w);
 FighterWire wireFromFighter(const Fighter &f);
 // CPU opponent for an arena league (0..4).

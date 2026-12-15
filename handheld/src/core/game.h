@@ -12,10 +12,10 @@ enum Stage : uint8_t { EMPTY, LARVA, PUPA, ADULT, DEAD };
 // Timing (seconds). Tuned for a pocket pet you check a few times a day.
 constexpr uint32_t MIN = 60, HOUR = 3600, DAY = 86400;
 constexpr uint32_t PUPA_TIME = 6 * HOUR;        // pupa is short
-constexpr float LARVA_GROW_PER_HOUR = 100.0f / 24.0f;  // ~1 day as a larva on leaf soil
-// Stats a larva earns per hour of good care (doubled when the larva stage was
-// halved, so a finished larva earns the same as before).
-constexpr float LARVA_STAT_RATE = 2.0f;
+constexpr float LARVA_GROW_PER_HOUR = 100.0f / 6.0f;  // ~6 hours as a larva on leaf soil
+// Stats a larva earns per hour of good care (raised as the larva stage got
+// shorter, so a finished larva earns the same as the 2-day larva did).
+constexpr float LARVA_STAT_RATE = 8.0f;
 
 struct Beetle {
   Stage stage;
@@ -56,8 +56,24 @@ struct BookEntry {
 
 constexpr int SLOTS = 4;
 constexpr int BOOK_MAX = 48;
-constexpr uint32_t SAVE_MAGIC = 0xBEE71E04;
+constexpr uint32_t SAVE_MAGIC = 0xBEE71E05;
+constexpr uint32_t SAVE_MAGIC_V4 = 0xBEE71E04;  // before elements, skills and disasters
 constexpr uint32_t SAVE_MAGIC_V3 = 0xBEE71E03;  // older saves without WorldExt
+
+// Disasters that strike a tank now and then. Press B on the home screen to
+// deal with one; left alone it hurts the beetle every 20 minutes.
+enum Disaster : uint8_t { DZ_NONE, DZ_FLOOD, DZ_HEAT, DZ_ANTS, DZ_QUAKE, DZ_COUNT };
+extern const char *const DISASTER_NAME[DZ_COUNT];
+
+// Skill library: every beetle knows these seven and fights with the four it
+// has equipped. Tier 1..4: stronger skills need a harder timing press.
+enum SkillId : uint8_t { SK_RAM, SK_GUARD, SK_GRIP, SK_ELEM1, SK_SPECIAL, SK_ELEM2, SK_CRUSH, SK_COUNT };
+struct SkillDef {
+  uint8_t tier;
+  Symbol sym;
+};
+extern const SkillDef SKILLS[SK_COUNT];
+const char *skillName(uint8_t species, uint8_t el, uint8_t id, bool shortName);
 
 // Items won in the mini game.
 enum Item : uint8_t { IT_FOOD, IT_WATER, IT_VITA, IT_SKIN, IT_TIME, IT_COUNT };
@@ -80,7 +96,23 @@ struct World {
   } ext[SLOTS];
   uint8_t items[IT_COUNT];
   uint32_t prizeAt;    // last time the mini game gave prizes
+  // Added in version 5.
+  struct SlotExt2 {
+    uint8_t el;        // element + 1 (0 = not given yet)
+    uint8_t equip[4];  // equipped skills (SkillId)
+    uint8_t dis;       // Disaster going on
+    uint16_t disHits;  // times it has hurt the beetle
+    uint32_t disAt;    // when it started
+  } ext2[SLOTS];
 };
+
+// Gives a new larva in slot i its random element and the starting skills.
+void slotNew(World &w, int i, uint32_t rnd);
+inline Element elementOf(const World &w, int i) { return (Element)(w.ext2[i].el ? (w.ext2[i].el - 1) % EL_COUNT : 0); }
+// Deals with the disaster in slot i. Returns false if there is none.
+bool fixDisaster(World &w, int i);
+// Heals injuries (from disasters or lost fights). Returns false if not hurt.
+bool healBeetle(Beetle &b);
 
 // Checks a loaded save of n bytes. Upgrades an older save in place.
 // Returns false if it is not a save at all (start a new world then).
@@ -91,7 +123,11 @@ extern const int NAME_COUNT;
 
 // Alerts that make the device beep / wake the screen.
 enum Alert : uint8_t { AL_NONE = 0, AL_FOOD = 1, AL_WATER = 2, AL_DIRTY = 4, AL_SICK = 8,
-                       AL_HUNGRY = 16, AL_EVOLVE = 32, AL_DIED = 64 };
+                       AL_HUNGRY = 16, AL_EVOLVE = 32, AL_DIED = 64, AL_DISASTER = 128 };
+// injured enough to need the HEAL menu (shown as a badge, no beep)
+inline bool needsHeal(const Beetle &b) {
+  return (b.stage == LARVA || b.stage == PUPA || b.stage == ADULT) && b.injury >= 25;
+}
 
 void worldInit(World &w, uint32_t now);
 // Advances the simulation to `now` minute by minute. Returns alert flags.

@@ -11,9 +11,10 @@ uint32_t battleRand(Battle &b) {
   return s;
 }
 
-Fighter fighterFromBeetle(const Beetle &be, int8_t slot) {
+Fighter fighterFromBeetle(const Beetle &be, int8_t slot, uint8_t el) {
   Fighter f;
   memset(&f, 0, sizeof(f));
+  f.el = (Element)(el % EL_COUNT);
   f.species = be.species;
   f.nameIdx = be.nameIdx;
   f.sizeMm = be.sizeMm;
@@ -40,6 +41,7 @@ FighterWire wireFromFighter(const Fighter &f) {
   w.spd = f.spd;
   w.injury = (uint8_t)f.injury;
   w.sizeMm = f.sizeMm;
+  w.el = f.el;
   return w;
 }
 
@@ -54,7 +56,7 @@ Fighter fighterFromWire(const FighterWire &w) {
   be.spd = w.spd;
   be.injury = w.injury > 100 ? 100 : w.injury;
   be.sizeMm = w.sizeMm;
-  return fighterFromBeetle(be, -1);
+  return fighterFromBeetle(be, -1, w.el);
 }
 
 Fighter cpuFighter(uint32_t &rng, int league) {
@@ -77,7 +79,7 @@ Fighter cpuFighter(uint32_t &rng, int league) {
   be.def = (uint8_t)(s.def * m);
   be.spd = (uint8_t)(s.spd * m);
   be.sizeMm = (uint8_t)(s.mmMin + (s.mmMax - s.mmMin) * (0.35f + 0.12f * league + (r() % 10) / 100.0f));
-  return fighterFromBeetle(be, -1);
+  return fighterFromBeetle(be, -1, (uint8_t)(r() % EL_COUNT));
 }
 
 void battleStart(Battle &b, uint32_t seed) {
@@ -104,8 +106,10 @@ float reelSpeed(const Fighter &f) {
 static Fighter &cur(Battle &b, int side) { return b.t[side][b.act[side]]; }
 
 static int calcDamage(Battle &b, const Fighter &a, const Fighter &d, int power, bool pierce,
-                      bool &effective) {
-  float el = elMult(SPECIES[a.species].el, SPECIES[d.species].el);
+                      bool &effective, bool elemental) {
+  // element skills get the full element match-up, plain moves a small one
+  float el = elMult(a.el, d.el);
+  if (!elemental) el = el > 1 ? 1.15f : el < 1 ? 0.92f : 1.0f;
   effective = el > 1;
   float base = power + a.atk * 0.5f;
   float def = pierce ? 0 : d.def * d.defMult;
@@ -129,7 +133,7 @@ static void hit(Battle &b, int side, Symbol s, int power, bool pierce, float sca
   if (!alive(d)) return;
   bool eff;
   scale *= 1.0f + SHAKE_BONUS * (b.pw[side] > 100 ? 100 : b.pw[side]) / 100.0f;
-  int dmg = (int)(calcDamage(b, a, d, power, pierce, eff) * scale + 0.5f);
+  int dmg = (int)(calcDamage(b, a, d, power, pierce, eff, s == S_ELEM1 || s == S_ELEM2) * scale + 0.5f);
   if (dmg < 1) dmg = 1;
   d.hp -= dmg;
   if (d.hp < 0) d.hp = 0;
@@ -195,6 +199,25 @@ static void doAction(Battle &b, int side, Symbol s) {
           hit(b, side, s, p - 4, false);
           d.bleed = 3;
           break;
+      }
+      break;
+    }
+    case S_ELEM1:
+      hit(b, side, s, SYMBOL_POWER[s], false);
+      break;
+    case S_ELEM2: {  // element ultimate: a hit plus the element's own effect
+      int before = d.hp;
+      hit(b, side, s, SYMBOL_POWER[s], false);
+      int dealt = before - d.hp;
+      switch (a.el) {
+        case EARTH: a.defMult *= 0.8f; break;            // hard shell: takes less damage
+        case WATER: a.hp = a.hp + dealt / 2 > a.maxHp ? a.maxHp : a.hp + dealt / 2; break;  // heals
+        case WIND: hit(b, side, s, SYMBOL_POWER[s] / 2, false); break;  // a second gust
+        case FIRE: if (alive(d)) d.bleed = 3; break;      // burning
+        case THUNDER: if (alive(d)) d.stun = 1; break;    // stunned next turn
+        case LIGHT: a.hp = a.hp + a.maxHp / 6 > a.maxHp ? a.maxHp : a.hp + a.maxHp / 6; break;
+        case DARK: d.defMult *= 0.75f; break;             // weakens the shell
+        default: break;
       }
       break;
     }

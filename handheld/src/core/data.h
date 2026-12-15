@@ -6,17 +6,23 @@
 
 namespace bb {
 
-enum Element : uint8_t { WOOD, FIRE, EARTH, METAL, WATER, EL_COUNT };
-// wood > earth > water > fire > metal > wood
-inline Element beats(Element e) {
-  static const Element t[EL_COUNT] = {EARTH, METAL, WATER, WOOD, FIRE};
-  return t[e];
+// Seven elements, given at random to every larva and shown as its aura.
+// fire > wind > earth > thunder > water > fire; light and dark beat each other.
+enum Element : uint8_t { EARTH, WATER, WIND, FIRE, THUNDER, LIGHT, DARK, EL_COUNT };
+inline bool elBeats(Element a, Element d) {
+  static const Element t[5] = {THUNDER, FIRE, EARTH, WIND, WATER};  // what each of the first five beats
+  if (a == LIGHT) return d == DARK;
+  if (a == DARK) return d == LIGHT;
+  return d < LIGHT && t[a] == d;
 }
+// Element skills: 1.5x on a weak element, 0.7x on a strong one.
 inline float elMult(Element atk, Element def) {
-  if (beats(atk) == def) return 1.5f;
-  if (beats(def) == atk) return 0.7f;
+  if (elBeats(atk, def)) return 1.5f;
+  if (elBeats(def, atk) && atk < LIGHT) return 0.7f;
   return 1.0f;
 }
+extern const char *const EL_SKILL1[EL_COUNT];  // basic element skill
+extern const char *const EL_SKILL2[EL_COUNT];  // element ultimate
 extern const char *const EL_NAME[EL_COUNT];
 extern const uint16_t EL_COLOR[EL_COUNT];
 
@@ -71,13 +77,14 @@ struct LarvaInfo {
 };
 extern const LarvaInfo GRUB[SPECIES_COUNT];
 
-enum Symbol : uint8_t { S_TACKLE, S_GRAB, S_SPECIAL, S_GUARD, S_CRIT, S_MISS, S_COUNT };
+// ELEM1 / ELEM2: the beetle's element skills (basic / ultimate)
+enum Symbol : uint8_t { S_TACKLE, S_GRAB, S_SPECIAL, S_GUARD, S_CRIT, S_MISS, S_ELEM1, S_ELEM2, S_COUNT };
 extern const char *const SYMBOL_NAME[S_COUNT];
 extern const uint8_t SYMBOL_POWER[S_COUNT];
 extern const uint16_t SYMBOL_COLOR[S_COUNT];
 
 enum Cause : uint8_t {
-  C_NONE, C_STARVE, C_DRY, C_WET, C_HEAT, C_STRESS, C_MOLD, C_MITES, C_PUPA, C_OLD, C_HUNGER, C_BATTLE
+  C_NONE, C_STARVE, C_DRY, C_WET, C_HEAT, C_STRESS, C_MOLD, C_MITES, C_PUPA, C_OLD, C_HUNGER, C_BATTLE, C_HURT
 };
 extern const char *const CAUSE_NAME[];
 

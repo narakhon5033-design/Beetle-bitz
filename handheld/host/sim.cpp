@@ -91,7 +91,18 @@ static int fails = 0;
     }                                         \
   } while (0)
 
+// A good keeper fixes every disaster and heals injuries right away.
+static void tend(World &w) {
+  for (int i = 0; i < SLOTS; i++) {
+    fixDisaster(w, i);
+    Beetle &b = w.slot[i];
+    while ((b.stage == LARVA || b.stage == PUPA || b.stage == ADULT) && b.injury > 0 && healBeetle(b)) {
+    }
+  }
+}
+
 static void careWell(World &w, Beetle &b) {
+  tend(w);
   if (b.stage != LARVA) return;
   if (b.foodLeft < 30) feedLarva(b, SPECIES[b.species].pref);
   if (b.moist < 45) waterLarva(b);
@@ -107,6 +118,7 @@ static void raise(World &w, int slot, uint8_t sp, bool good, uint32_t &t, int ho
     t += every * HOUR;
     worldCatchUp(w, t, 42);
     if (good) careWell(w, w.slot[slot]);
+    if (good) tend(w);
     if (w.slot[slot].stage == ADULT && good && w.slot[slot].hunger > 50) feedJelly(w.slot[slot]);
   }
 }
@@ -152,6 +164,7 @@ static void testRaising() {
   t += 12 * DAY;
   for (int i = 0; i < 12 * 24; i++) {
     worldCatchUp(w, t - (12 * 24 - i) * HOUR, 1);
+    tend(w);
     if (w.slot[0].stage == ADULT && w.slot[0].hunger > 50) feedJelly(w.slot[0]);
   }
   worldCatchUp(w, t, 1);
@@ -222,6 +235,9 @@ static void threeAdults(World &w, uint32_t &t, uint8_t a, uint8_t b, uint8_t c) 
     worldInit(tmp, tt);
     raise(tmp, 0, sp[i], true, tt, 24 * 3, 4);
     w.slot[i] = tmp.slot[0];
+    w.ext2[i] = tmp.ext2[0];
+    w.ext2[i].el = (uint8_t)((a + b * 2 + c * 3 + i * 5) % EL_COUNT + 1);
+    w.ext2[i].dis = DZ_NONE;
     w.slot[i].nameIdx = (uint8_t)(i * 3 + a);
     w.slot[i].stageAt = t - HOUR;
     w.slot[i].born = t - 3 * DAY;
@@ -590,6 +606,64 @@ static void screenshotsNew() {
     CHECK(useItem(w4, 1, IT_SKIN, t4) != nullptr, "skin paint works on an adult");
   }
   CHECK(w4.ext[1].skin == 0, "four skins wrap round to natural");
+
+  // the skill library: open SKILL from the menu, pick slot 2, browse the library
+  w4.active = 0;
+  for (int i = 0; i < SLOTS; i++) w4.ext2[i].dis = DZ_NONE;
+  press(a4, p, ms, BTN_A);
+  for (int i = 0; i < M_SKILL; i++) press(a4, p, ms, BTN_A);
+  shot(a4, "30_menu_ring");
+  press(a4, p, ms, BTN_B);
+  CHECK(a4.scene == SC_SKILLS, "skills open, scene=%d", a4.scene);
+  shot(a4, "28_skills");
+  press(a4, p, ms, BTN_A);
+  press(a4, p, ms, BTN_B);
+  press(a4, p, ms, BTN_A);
+  press(a4, p, ms, BTN_A);
+  shot(a4, "28_skills_library");
+  uint8_t before = w4.ext2[0].equip[1];
+  press(a4, p, ms, BTN_B);
+  CHECK(w4.ext2[0].equip[1] != before, "equip a new skill from the library");
+  press(a4, p, ms, BTN_C);
+  // a disaster on the home screen: B fixes it
+  const uint8_t dz[4] = {DZ_FLOOD, DZ_HEAT, DZ_ANTS, DZ_QUAKE};
+  const char *dn[4] = {"29_disaster_flood", "29_disaster_heat", "29_disaster_ants", "29_disaster_quake"};
+  for (int i = 0; i < 4; i++) {
+    w4.active = (uint8_t)(i % 3);
+    w4.ext2[w4.active].dis = dz[i];
+    w4.ext2[w4.active].disAt = w4.lastSim;
+    press(a4, p, ms, 0, 8);
+    shot(a4, dn[i]);
+    w4.ext2[w4.active].dis = DZ_NONE;
+  }
+  w4.active = 1;
+  w4.ext2[1].dis = DZ_FLOOD;
+  press(a4, p, ms, BTN_B);
+  CHECK(w4.ext2[1].dis == DZ_NONE, "B on home fixes the disaster");
+  // hurt: heal badge, then HEAL from the menu
+  w4.slot[1].injury = 60;
+  press(a4, p, ms, 0, 120);
+  shot(a4, "31_hurt");
+  press(a4, p, ms, BTN_A);
+  for (int i = 0; i < M_HEAL; i++) press(a4, p, ms, BTN_A);
+  press(a4, p, ms, BTN_B);
+  CHECK(w4.slot[1].injury < 60, "HEAL lowers injury: %d", w4.slot[1].injury);
+  // element aura on a larva and a fresh egg
+  World w5;
+  uint32_t t5 = t;
+  worldInit(w5, t5);
+  App a5(w5, p);
+  a5.begin(ms);
+  const char *an[3] = {"32_aura_fire", "32_aura_water", "32_aura_dark"};
+  const uint8_t ae[3] = {FIRE, WATER, DARK};
+  for (int i = 0; i < 3; i++) {
+    startLarva(w5.slot[0], (uint8_t)(i * 3), 0, t5 - 3 * HOUR);
+    w5.ext2[0].el = (uint8_t)(ae[i] + 1);
+    w5.ext2[0].dis = DZ_NONE;
+    w5.active = 0;
+    press(a5, p, ms, 0, 20);
+    shot(a5, an[i]);
+  }
 }
 
 // Every species' grub at L1, L2 and L3 (start and end) on one real-size scale.

@@ -8,10 +8,12 @@
 
 namespace bb {
 
-static const char *const MENU_NAME[M_COUNT] = {"STATUS", "FEED", "WATER", "CLEAN", "ZIP",  "PLAY",
-                                               "TRAIN",  "ARENA", "LINK", "BOOK",  "TANK", "CLOCK"};
-static const Icon MENU_ICON[M_COUNT] = {IC_STATUS, IC_FEED, IC_WATER, IC_CLEAN, IC_ZIP,  IC_PLAY,
-                                        IC_TRAIN,  IC_ARENA, IC_LINK, IC_BOOK,  IC_TANK, IC_CLOCK};
+static const char *const MENU_NAME[M_COUNT] = {"STATUS", "FEED", "WATER", "CLEAN", "HEAL",
+                                               "ZIP",    "PLAY", "BAG",   "SKILL", "TRAIN",
+                                               "ARENA",  "LINK", "BOOK",  "TANK",  "CLOCK"};
+static const Icon MENU_ICON[M_COUNT] = {IC_STATUS, IC_FEED, IC_WATER, IC_CLEAN, IC_HEAL,
+                                        IC_ZIP,    IC_PLAY, IC_BAG,   IC_SKILL, IC_TRAIN,
+                                        IC_ARENA,  IC_LINK, IC_BOOK,  IC_TANK,  IC_CLOCK};
 static const Icon ITEM_ICON[IT_COUNT] = {IC_IT_FOOD, IC_IT_WATER, IC_IT_VITA, IC_IT_SKIN, IC_IT_TIME};
 static const char *const ITEM_HELP[IT_COUNT] = {"FULL FOOD / NOT HUNGRY", "BEST SOIL / STAMINA +1",
                                                 "ALL STATS UP", "NEW COLOUR", "LARVA AND PUPA GROW FAST"};
@@ -160,6 +162,15 @@ void App::update(uint32_t now, uint8_t pressed) {
         }
         break;
       }
+      if (menu < 0 && w.ext2[w.active].dis && (pressed & BTN_B) && !zipped(w, w.active)) {
+        // a disaster on screen: B deals with it
+        const char *what = DISASTER_NAME[w.ext2[w.active].dis];
+        fixDisaster(w, w.active);
+        p.save(w);
+        say("SAVED!", what, 1800);
+        tone(1900, 150);
+        break;
+      }
       if (pressed & BTN_A) menu = (menu + 1) % M_COUNT;
       if (pressed & BTN_B) {
         if (menu < 0 && cur().stage == EMPTY) go(SC_NEW);  // empty tank: B picks a larva
@@ -302,6 +313,7 @@ void App::update(uint32_t now, uint8_t pressed) {
       if (pressed & BTN_B) {
         startLarva(cur(), sel, p.random32() % NAME_COUNT, p.now());
         memset(&w.ext[w.active], 0, sizeof(w.ext[w.active]));
+        slotNew(w, w.active, p.random32());  // a random element and the starting skills
         p.save(w);
         go(SC_HOME);
         say("NEW LARVA!", NAMES[cur().nameIdx]);
@@ -363,6 +375,42 @@ void App::update(uint32_t now, uint8_t pressed) {
       if (pressed && ms - sceneAt > 800) go(SC_HOME);
       break;
 
+    case SC_SKILLS: {
+      // page 0: pick one of the four equipped slots; page 1: pick the skill
+      // from the library to put there. C goes back a step.
+      uint8_t *eq = w.ext2[w.active].equip;
+      if (page == 0) {
+        if (pressed & BTN_A) sel = (sel + 1) % 4;
+        if (pressed & BTN_B) {
+          skSlot = sel;
+          page = 1;
+          sel = eq[skSlot] % SK_COUNT;
+        }
+        if (pressed & BTN_C) {
+          p.save(w);
+          go(SC_HOME);
+        }
+      } else {
+        if (pressed & BTN_A) sel = (sel + 1) % SK_COUNT;
+        if (pressed & BTN_C) {
+          page = 0;
+          sel = skSlot;
+        }
+        if (pressed & BTN_B) {
+          int other = -1;  // already equipped elsewhere? then the two swap places
+          for (int i = 0; i < 4; i++)
+            if (i != skSlot && eq[i] == sel) other = i;
+          if (other >= 0) eq[other] = eq[skSlot];
+          eq[skSlot] = (uint8_t)sel;
+          tone(1500, 50);
+          p.save(w);
+          page = 0;
+          sel = skSlot;
+        }
+      }
+      break;
+    }
+
     case SC_BAG:
       if (pressed & BTN_A) sel = (sel + 1) % IT_COUNT;
       if (pressed & BTN_C) go(SC_HOME);
@@ -407,6 +455,26 @@ void App::doMenu(MenuItem m) {
     return;
   }
   switch (m) {
+    case M_HEAL:
+      if (healBeetle(b)) {
+        p.save(w);
+        say("HEALED", b.injury > 0 ? "HEAL AGAIN LATER" : "ALL BETTER", 1800);
+        tone(1700, 120);
+      } else say("NOT HURT");
+      break;
+    case M_BAG:
+      go(SC_BAG);
+      sel = 0;
+      for (int i = 0; i < IT_COUNT; i++)
+        if (w.items[i]) { sel = i; break; }
+      break;
+    case M_SKILL:
+      if (b.stage == EMPTY || b.stage == DEAD) say("NO BEETLE");
+      else {
+        go(SC_SKILLS);
+        sel = 0;
+      }
+      break;
     case M_ZIP:
       if (!zipToggle(w, w.active, p.now())) {
         say("NOTHING TO ZIP");
@@ -507,7 +575,8 @@ void App::startBattle(bool isLink, bool isHost, uint32_t seed, const FighterWire
   fightSeed = seed;
   uint8_t ready[SLOTS];
   readyAdults(w, ready);
-  for (int i = 0; i < TEAM; i++) bt.t[mySide][i] = fighterFromBeetle(w.slot[ready[i]], ready[i]);
+  for (int i = 0; i < TEAM; i++)
+    bt.t[mySide][i] = fighterFromBeetle(w.slot[ready[i]], ready[i], elementOf(w, ready[i]));
   uint32_t r = seed ^ 0xA5A5A5A5u;
   for (int i = 0; i < TEAM; i++)
     bt.t[1 - mySide][i] = opp ? fighterFromWire(opp[i]) : cpuFighter(r, league);
@@ -561,18 +630,22 @@ void App::endChallenge(bool ok) {
   }
 }
 
-// Friend battles are tactical: every beetle has four skills, rated 1 to 4.
-// The stronger the skill, the smaller the timing zone and the faster it slides.
-static const Symbol SKILL4_SYM[4] = {S_TACKLE, S_GRAB, S_SPECIAL, S_CRIT};
-static const float SKILL4_ZONE[4] = {0.32f, 0.23f, 0.15f, 0.09f};
-static const float SKILL4_SPEED[4] = {0.9f, 1.25f, 1.7f, 2.3f};
-static const char *skill4Name(uint8_t species, int i, bool shortName) {
-  bool rhino = SPECIES[species].horn;
-  switch (i) {
-    case 0: return "RAM";
-    case 1: return rhino ? "LIFT" : "PINCH";
-    case 2: return shortName ? "SPECIAL" : SPECIES[species].skill;
-    default: return shortName ? "ULTRA" : rhino ? "HORN CRUSH" : "JAW BREAK";
+// Timing zone and slide speed by skill tier (1..4): the stronger the skill,
+// the smaller the zone and the faster it slides.
+static const float TIER_ZONE[5] = {0, 0.32f, 0.23f, 0.15f, 0.09f};
+static const float TIER_SPEED[5] = {0, 0.9f, 1.25f, 1.7f, 2.3f};
+static const uint8_t DEFAULT_EQUIP[4] = {SK_RAM, SK_ELEM1, SK_SPECIAL, SK_ELEM2};
+
+// Picture for each skill in the library.
+static Icon skillIcon(uint8_t id, uint8_t el) {
+  switch (id) {
+    case SK_RAM: return IC_SPEED;
+    case SK_GUARD: return IC_SHIELD;
+    case SK_GRIP: return IC_POWER;
+    case SK_ELEM1:
+    case SK_ELEM2: return elementIcon(el);
+    case SK_SPECIAL: return IC_STAR;
+    default: return IC_ARENA;
   }
 }
 
@@ -604,12 +677,8 @@ void App::submitPick() {
     }
     return;
   }
-  pick[mySide] = symFor(chalRes == 1, myQ);
-  if (linked) pick[mySide] = chalRes == 1 ? SKILL4_SYM[skill] : S_MISS;
-  else {  // the arena: the chosen skill decides the move
-    bool ok = chalRes == 1;
-    pick[mySide] = !ok ? S_MISS : skill == 2 ? S_SPECIAL : skill == 1 ? S_GRAB : myQ >= 90 ? S_GRAB : S_TACKLE;
-  }
+  // the chosen skill is the move, if the press (or challenge) worked
+  pick[mySide] = chalRes == 1 ? SKILLS[skill].sym : S_MISS;
   power[mySide] = myQ;
   havePick[mySide] = true;
   if (!linked) {
@@ -618,6 +687,7 @@ void App::submitPick() {
     bool ok = (int)(p.random32() % 100) < okChance;
     uint8_t q = (uint8_t)(50 + p.random32() % 51);
     pick[opp] = symFor(ok, q);
+    if (ok && p.random32() % 3 == 0) pick[opp] = q >= 85 ? S_ELEM2 : S_ELEM1;  // the CPU uses its element too
     power[opp] = ok ? q : 0;
     havePick[opp] = true;
   } else {
@@ -634,24 +704,25 @@ void App::updateBattle(uint8_t pressed) {
   if (scene != SC_BATTLE) return;
   if (inChal && inSkill) {
     const Fighter &me = bt.t[mySide][bt.act[mySide]];
-    if (pressed & BTN_A) skillSel = (skillSel + 1) % (linked ? 4 : 3);
+    const uint8_t *eq = me.slot >= 0 ? w.ext2[me.slot].equip : DEFAULT_EQUIP;
+    if (pressed & BTN_A) skillSel = (skillSel + 1) % 4;
     if (pressed & BTN_B) {
       inSkill = false;
-      skill = skillSel;
+      skill = eq[skillSel] % SK_COUNT;
       chalAt = ms;  // the clock starts now
       shakeBase = p.shakeCount();
-      if (linked) {  // every friend-battle skill is a timing press
+      const SkillDef &sd = SKILLS[skill];
+      if (sd.sym == S_GUARD) {  // guarding always works: no press needed
         chal = CH_SLIDE;
-        zoneW = SKILL4_ZONE[skill] + (me.spd >= 22 ? 0.02f : 0);
-        slideSpd = SKILL4_SPEED[skill];
-        zoneC = zoneW / 2 + (p.random32() % 1000) / 1000.0f * (1 - zoneW);
-      } else if (skill > 0) {
+        endChallenge(true);
+        myQ = 50;
+      } else if (linked || sd.tier > 1) {  // a timing press, harder for stronger skills
         chal = CH_SLIDE;
-        bool fast = me.spd >= 22;  // quick beetles get a little more room
-        zoneW = (skill == 1 ? 0.26f : 0.13f) + (fast ? 0.03f : 0);
-        slideSpd = skill == 1 ? 1.1f : 1.9f;
+        zoneW = TIER_ZONE[sd.tier] + (me.spd >= 22 ? 0.02f : 0);  // quick beetles get a little more room
+        slideSpd = TIER_SPEED[sd.tier];
         zoneC = zoneW / 2 + (p.random32() % 1000) / 1000.0f * (1 - zoneW);
       }
+      // otherwise (arena, tier 1): the random challenge picked for this round
     }
     return;
   }
@@ -966,6 +1037,7 @@ void App::draw(Gfx &g) {
       break;
     }
     case SC_BAG: drawBag(g); break;
+    case SC_SKILLS: drawSkills(g); break;
     case SC_HOME: drawHome(g); break;
     case SC_STATUS: drawStatus(g); break;
     case SC_FOOD: {
@@ -1060,8 +1132,8 @@ void App::draw(Gfx &g) {
         drawSidePose(g, sel, s.mmMax, CENTER + len / 2, 122, 1.5f, 0, false, 0, 0);
       }
       g.text(CENTER, 150, s.name, C_TEXT, 2, MIDDLE);
-      g.roundRect(CENTER - 30, 170, 60, 16, 6, EL_COLOR[s.el]);
-      g.text(CENTER, 175, EL_NAME[s.el], C_BLACK, 1, MIDDLE);
+      g.roundRect(CENTER - 40, 170, 80, 16, 6, C_PANEL);  // the element is a surprise
+      g.text(CENTER, 175, "ELEMENT ?", C_GOLD, 1, MIDDLE);
       char buf[28];
       snprintf(buf, sizeof(buf), "HP%d A%d D%d S%d", s.hp, s.atk, s.def, s.spd);
       g.text(CENTER, 194, buf, C_DIM, 1, MIDDLE);
@@ -1130,6 +1202,73 @@ static void drawGrave(Gfx &g, const Beetle &b, int frameN) {
   g.text(CENTER, y - 5, "+", k, 2, MIDDLE);
   g.fillCircle(CENTER + 26, y, 11, rgb565(0xdc, 0xd2, 0xbc));
   g.text(CENTER + 26, y - 5, "C", C_INK, 2, MIDDLE);
+}
+
+// The element aura: soft rings of the element's colour that breathe in and out.
+static void aura(Gfx &g, int cx, int cy, int rx, int ry, uint8_t el, uint16_t bg, uint32_t t) {
+  uint16_t c = EL_COLOR[el % EL_COUNT];
+  int p = (int)(3 + 3 * sinf(t / 260.0f));
+  g.fillEllipse(cx, cy, rx + 8 + p, ry + 7 + p, mix565(bg, c, 0.3f));
+  g.fillEllipse(cx, cy, rx + 3 + p / 2, ry + 3 + p / 2, mix565(bg, c, 0.55f));
+  // sparks for the lively elements
+  if (el == THUNDER || el == LIGHT || el == FIRE) {
+    for (int i = 0; i < 4; i++) {
+      float a = t / 400.0f + i * 1.57f;
+      g.fillRect(cx + (int)(cosf(a) * (rx + 10)), cy + (int)(sinf(a) * (ry + 8)), 2, 2, c);
+    }
+  }
+}
+
+void App::drawDisaster(Gfx &g, uint8_t dis) {
+  Beetle &b = cur();
+  bool inSoil = b.stage == LARVA || b.stage == PUPA;
+  int soilY = inSoil ? 104 : 172;
+  int frameN = (ms / 300) & 1;
+  if (dis == DZ_FLOOD) {
+    // water pouring over the soil
+    for (int y = soilY - 16; y < soilY + 12; y++) {
+      int dx = (int)sqrtf((float)(119 * 119 - (y - CENTER) * (y - CENTER)));
+      g.hline(CENTER - dx, y, dx * 2, y < soilY - 12 ? rgb565(0xb8, 0xe0, 0xff) : rgb565(0x4a, 0x96, 0xe0));
+    }
+    for (int x = 8; x < 232; x += 16) {
+      int o = (int)((ms / 60 + x) % 16);
+      g.fillRect(x + o / 2, soilY - 14, 6, 2, C_WHITE);
+    }
+  } else if (dis == DZ_HEAT) {
+    g.fillCircle(46, 86, 16, rgb565(0xff, 0x9a, 0x2a));
+    g.fillCircle(46, 86, 11, rgb565(0xff, 0xd8, 0x40));
+    for (int i = 0; i < 8; i++) {
+      float a = i * 0.785f + ms / 900.0f;
+      g.line(46 + (int)(cosf(a) * 20), 86 + (int)(sinf(a) * 20), 46 + (int)(cosf(a) * 27), 86 + (int)(sinf(a) * 27), 2,
+             rgb565(0xff, 0x9a, 0x2a));
+    }
+    for (int k = 0; k < 3; k++) {  // shimmering air
+      int x = 90 + k * 40, y = soilY - 10;
+      int o = frameN ? 2 : -2;
+      g.line(x, y, x + 4 + o, y - 8, 1, rgb565(0xff, 0x7a, 0x40));
+      g.line(x + 4 + o, y - 8, x, y - 16, 1, rgb565(0xff, 0x7a, 0x40));
+    }
+  } else if (dis == DZ_ANTS) {
+    for (int i = 0; i < 6; i++) {  // a line of ants marching in
+      int x = 20 + (int)((ms / 30 + i * 34) % 200);
+      drawIcon(g, IC_ANT, x, soilY - 6 + (i & 1) * 3, 1);
+    }
+  } else if (dis == DZ_QUAKE) {
+    uint16_t crack = rgb565(0x2a, 0x1a, 0x10);
+    int j = frameN ? 2 : -2;
+    g.line(60 + j, soilY, 74 + j, soilY + 20, 2, crack);
+    g.line(74 + j, soilY + 20, 66 + j, soilY + 40, 2, crack);
+    g.line(150 - j, soilY, 140 - j, soilY + 18, 2, crack);
+    g.line(140 - j, soilY + 18, 154 - j, soilY + 36, 2, crack);
+    for (int i = 0; i < 4; i++) g.fillRect(40 + i * 46, soilY - 8 - (int)((ms / 20 + i * 13) % 14), 3, 3, rgb565(0x8a, 0x6a, 0x4a));
+  }
+  // banner: what is happening and the B button to deal with it
+  static const Icon DI[DZ_COUNT] = {IC_STATUS, IC_FLOOD, IC_HEAT, IC_ANT, IC_QUAKE};
+  uint16_t red = frameN ? C_RED : shade(C_RED, 0.75f);
+  g.roundRect(34, 74, 172, 28, 10, red);
+  drawIcon(g, DI[dis % DZ_COUNT], 50, 88, 1);
+  g.text(116, 79, DISASTER_NAME[dis % DZ_COUNT], C_WHITE, 1, MIDDLE);
+  g.text(116, 91, "B: FIX IT!", rgb565(0xff, 0xf0, 0xa0), 1, MIDDLE);
 }
 
 void App::drawHome(Gfx &g) {
@@ -1235,9 +1374,11 @@ void App::drawHome(Gfx &g) {
       if (moving) crx = crx * 3 / 4, cry = cry * 3 / 4;
       g.fillEllipse(x, y, crx, cry, cell);
       int wig = box ? 0 : moving ? (int)((t0 / 150) & 1) : frameN;
+      aura(g, x, y, lr, lr * 3 / 4, elementOf(w, w.active), cell, t0);
       drawBeetle(g, b, x, y, 2, wig);
     } else {
       g.fillEllipse(CENTER, 160, 46, 30, cell);
+      aura(g, CENTER, 162, 30, 14, elementOf(w, w.active), cell, t0);
       drawSidePose(g, b.species, b.sizeMm ? b.sizeMm : 0, CENTER + 36, 176, 1.5f, 0, false, 0, 0, SPR_PUPA);
     }
   } else {
@@ -1263,8 +1404,15 @@ void App::drawHome(Gfx &g) {
     int walkFrame = dead || box ? 0 : (int)((ms / 250) & 1);
     // the tip leads the walk: place it ahead of the body centre
     int tip = left ? bx - 40 : bx + 40;
+    if (!dead) {  // the element aura around the adult
+      float len = b.sizeMm * 62.0f / 172.0f * 1.6f;
+      int dir = left ? -1 : 1;
+      aura(g, tip - dir * (int)(len * 0.5f), 150 - (int)(len * 0.2f), (int)(len * 0.55f), (int)(len * 0.28f),
+           elementOf(w, w.active), C_LEAF, box ? 0 : ms);
+    }
     drawSidePose(g, b.species, b.sizeMm, tip, 150, 1.6f, walkFrame, left, 0, 0, dead ? SPR_DEAD : SPR_OK);
   }
+  if (w.ext2[w.active].dis && !box && b.stage != DEAD && b.stage != EMPTY && menu < 0) drawDisaster(g, w.ext2[w.active].dis);
   if (box) {
     // the ZIP box: a clear lid with a zipper around the beetle, time stopped
     int bx0 = 34, bx1 = 206, by0 = inSoil ? 112 : 104, by1 = inSoil ? 220 : 196;
@@ -1330,6 +1478,7 @@ void App::drawHome(Gfx &g) {
   if (a & AL_DIRTY) al[an++] = IC_CLEAN;
   if (a & AL_SICK) al[an++] = IC_STATUS;
   if (a & AL_HUNGRY) al[an++] = IC_FEED;
+  if (needsHeal(b)) al[an++] = IC_HEAL;
   if (b.stage != DEAD) {
     int ax = CENTER - (an * 34) / 2;
     for (int i = 0; i < an && menu < 0; i++) {
@@ -1345,10 +1494,16 @@ void App::drawHome(Gfx &g) {
     g.roundRect(40, 62, 160, 46, 12, C_PANEL);
     drawIcon(g, MENU_ICON[menu], 66, 85, 2);
     g.text(140, 78, MENU_NAME[menu], C_TEXT, 2, MIDDLE);
-    for (int i = 0; i < M_COUNT; i++) {  // dots along the rim
-      float ang = (130 + i * 10.0f) * 3.14159f / 180;
-      int x = CENTER + (int)(sinf(ang) * 108), y = CENTER - (int)(cosf(ang) * 108);
-      g.fillCircle(x, y, i == menu ? 4 : 2, i == menu ? C_INK : C_LEAF2);
+    // every menu as a faint icon round the bottom rim, like a pocket pet:
+    // the one you are on lights up, its neighbours are half lit
+    for (int i = 0; i < M_COUNT; i++) {
+      float ang = (100 + i * (160.0f / (M_COUNT - 1))) * 3.14159f / 180;
+      int x = CENTER + (int)(sinf(ang) * 104), y = CENTER - (int)(cosf(ang) * 104);
+      int d = i > menu ? i - menu : menu - i;
+      bool on = d == 0;
+      g.fillCircle(x, y, on ? 12 : 10, on ? C_GOLD : C_PANEL);
+      if (on) drawIcon(g, MENU_ICON[i], x, y, 1);
+      else drawIconFaded(g, MENU_ICON[i], x, y, 1, d == 1 ? 0.45f : 0.72f, C_PANEL);
     }
   }
 }
@@ -1360,8 +1515,12 @@ void App::drawStatus(Gfx &g) {
   char buf[32];
   g.text(CENTER, 26, NAMES[b.nameIdx], C_GOLD, 2, MIDDLE);
   g.text(CENTER, 46, s.name, C_DIM, 1, MIDDLE);
-  g.roundRect(CENTER - 26, 58, 52, 13, 5, EL_COLOR[s.el]);
-  g.text(CENTER, 61, EL_NAME[s.el], C_BLACK, 1, MIDDLE);
+  {
+    Element el = elementOf(w, w.active);
+    g.roundRect(CENTER - 34, 58, 68, 13, 5, EL_COLOR[el]);
+    g.text(CENTER + 4, 61, EL_NAME[el], C_BLACK, 1, MIDDLE);
+    drawIcon(g, elementIcon(el), CENTER - 44, 64, 1);
+  }
   auto row = [&](int y, const char *label, float v, uint16_t c, const char *val) {
     g.text(46, y, label, C_TEXT, 1);
     g.bar(96, y, 70, 7, v, c, C_PANEL);
@@ -1691,37 +1850,33 @@ void App::drawBattle(Gfx &g) {
   hp(opp, en, 122);
   for (int i = 0; i < TEAM; i++) {
     const Fighter &a = bt.t[mySide][i], &b = bt.t[opp][i];
-    g.fillCircle(52 + i * 8, 46, 2, a.hp > 0 ? EL_COLOR[SPECIES[a.species].el] : C_BG);
-    g.fillCircle(188 - i * 8, 46, 2, b.hp > 0 ? EL_COLOR[SPECIES[b.species].el] : C_BG);
+    g.fillCircle(52 + i * 8, 46, 2, a.hp > 0 ? EL_COLOR[a.el] : C_BG);
+    g.fillCircle(188 - i * 8, 46, 2, b.hp > 0 ? EL_COLOR[b.el] : C_BG);
   }
 
   // bottom panel: this round's challenge, then the move name
   if (inChal && inSkill) {
-    // three skill cards: RAM (plays a random challenge), GRAB and the special
-    // (timing press: the stronger, the harder)
+    // the four equipped skills; the dots show how strong (and hard) each is
     g.roundRect(14, 156, 212, 66, 12, C_PANEL);
-    static const Icon SI[4] = {IC_SPEED, IC_POWER, IC_STAR, IC_ARENA};
-    int n = linked ? 4 : 3, pitch = linked ? 50 : 62, cw = linked ? 46 : 54;
-    for (int i = 0; i < n; i++) {
-      int x = CENTER - (n - 1) * pitch / 2 + i * pitch;
+    const uint8_t *eq = me.slot >= 0 ? w.ext2[me.slot].equip : DEFAULT_EQUIP;
+    for (int i = 0; i < 4; i++) {
+      int x = CENTER - 75 + i * 50, cw = 46;
+      uint8_t id = eq[i] % SK_COUNT;
       bool s = i == skillSel;
       if (s) g.roundRect(x - cw / 2 - 2, 159, cw + 4, 52, 8, C_GOLD);
       g.roundRect(x - cw / 2, 161, cw, 48, 7, s ? C_LEAF : C_BG);
-      drawIcon(g, SI[i], x, 176, 1);
-      for (int k = 0; k <= i; k++) g.fillCircle(x - i * 3 + k * 6, 190, 2, s ? C_RED : C_DIM);  // power dots
-      const char *lb = linked ? skill4Name(me.species, i, true) : i == 0 ? "RAM" : i == 1 ? "GRAB" : "SPECIAL";
-      g.text(x, 197, lb, s ? C_INK : C_DIM, 1, MIDDLE);
+      drawIcon(g, skillIcon(id, me.el), x, 176, 1);
+      int t = SKILLS[id].tier;
+      for (int k = 0; k < t; k++) g.fillCircle(x - (t - 1) * 3 + k * 6, 190, 2, s ? C_RED : C_DIM);
+      g.text(x, 197, skillName(me.species, me.el, id, true), s ? C_INK : C_DIM, 1, MIDDLE);
     }
-    // the full move name of the picked card
-    const char *full = linked ? skill4Name(me.species, skillSel, false)
-                              : skillSel == 2 ? SPECIES[me.species].skill : skillSel == 1 ? "STRONG: TIMING" : "A:SWAP B:GO";
-    g.text(CENTER, 213, full, skillSel || linked ? C_GOLD : C_DIM, 1, MIDDLE);
+    g.text(CENTER, 213, skillName(me.species, me.el, eq[skillSel] % SK_COUNT, false), C_GOLD, 1, MIDDLE);
     return;
   }
   if (inChal && chal == CH_SLIDE) {
     // timing bar like training: stop the marker inside the gold zone
     g.roundRect(26, 158, 188, 64, 12, C_PANEL);
-    const char *nm = linked ? skill4Name(me.species, skill, false) : skill == 2 ? SPECIES[me.species].skill : "GRAB";
+    const char *nm = skillName(me.species, me.el, skill, false);
     g.text(CENTER, 166, nm, C_GOLD, 1, MIDDLE);
     int bx = 40, bw = 160, by = 182;
     g.fillRect(bx, by, bw, 14, C_BG);
@@ -1790,7 +1945,9 @@ void App::drawBattle(Gfx &g) {
     g.text(CENTER, 199, "WAITING...", C_DIM, 1, MIDDLE);
   } else if (ev) {
     const Fighter &att = bt.t[ev->side][bt.act[ev->side]];
-    const char *name = ev->sym == S_SPECIAL ? SPECIES[att.species].skill : SYMBOL_NAME[ev->sym];
+    const char *name = ev->sym == S_SPECIAL ? SPECIES[att.species].skill
+                       : ev->sym == S_ELEM1 ? EL_SKILL1[att.el]
+                       : ev->sym == S_ELEM2 ? EL_SKILL2[att.el] : SYMBOL_NAME[ev->sym];
     int sc = Gfx::textWidth(name, 2) > 140 ? 1 : 2;
     g.text(CENTER, sc == 2 ? 196 : 199, name, ev->side == mySide ? C_GOLD : C_RED, sc, MIDDLE);
   }
@@ -1961,19 +2118,69 @@ void App::drawGame(Gfx &g) {
 }
 
 void App::drawBag(Gfx &g) {
-  frame(g, C_BG);
-  g.text(CENTER, 26, "BAG", C_GOLD, 2, MIDDLE);
-  int n = w.items[sel];
-  g.roundRect(CENTER - 52, 48, 104, 96, 14, n ? C_LEAF : C_PANEL);
-  drawIcon(g, ITEM_ICON[sel], CENTER, 92, 5);
-  char buf[12];
-  snprintf(buf, sizeof(buf), "x%d", n);
-  g.text(CENTER + 46, 128, buf, n ? C_INK : C_DIM, 2, RIGHT);
-  g.text(CENTER, 154, ITEM_NAME[sel], n ? C_TEXT : C_DIM, 2, MIDDLE);
-  g.text(CENTER, 176, ITEM_HELP[sel], C_GREEN, 1, MIDDLE);
-  for (int i = 0; i < IT_COUNT; i++)  // which page of the bag
-    g.fillCircle(CENTER - 24 + i * 12, 194, i == sel ? 4 : 2, w.items[i] ? C_GOLD : C_DIM);
+  // the whole bag at a glance: every item in a grid with how many you have
+  frame(g, rgb565(0x3a, 0x2a, 0x1c));
+  g.roundRect(30, 20, 180, 30, 12, rgb565(0x8a, 0x5a, 0x30));
+  drawIcon(g, IC_BAG, 56, 35, 1);
+  g.text(CENTER + 10, 29, "BAG", C_GOLD, 2, MIDDLE);
+  for (int i = 0; i < IT_COUNT; i++) {
+    int col = i < 3 ? i : i - 3, row = i < 3 ? 0 : 1;
+    int x = row == 0 ? CENTER - 62 + col * 62 : CENTER - 31 + col * 62, y = 88 + row * 60;
+    bool s = i == sel;
+    int n = w.items[i];
+    if (s) g.roundRect(x - 27, y - 27, 54, 54, 10, C_GOLD);
+    g.roundRect(x - 25, y - 25, 50, 50, 9, n ? rgb565(0xe8, 0xd8, 0xb0) : rgb565(0x5a, 0x48, 0x38));
+    if (n) drawIcon(g, ITEM_ICON[i], x, y - 3, 2);
+    else drawIconFaded(g, ITEM_ICON[i], x, y - 3, 2, 0.65f, rgb565(0x5a, 0x48, 0x38));
+    char buf[6];
+    snprintf(buf, sizeof(buf), "x%d", n);
+    g.text(x + 21, y + 13, buf, n ? C_INK : C_DIM, 1, RIGHT);
+  }
+  g.text(CENTER, 184, ITEM_NAME[sel], w.items[sel] ? C_TEXT : C_DIM, 1, MIDDLE);
+  g.text(CENTER, 196, ITEM_HELP[sel], C_GREEN, 1, MIDDLE);
   g.text(CENTER, 210, "A:NEXT B:USE C:BACK", C_DIM, 1, MIDDLE);
+}
+
+void App::drawSkills(Gfx &g) {
+  Beetle &b = cur();
+  Element el = elementOf(w, w.active);
+  const uint8_t *eq = w.ext2[w.active].equip;
+  frame(g, C_BG);
+  g.text(CENTER, 18, "SKILLS", C_GOLD, 2, MIDDLE);
+  // element badge
+  g.roundRect(CENTER - 36, 38, 72, 14, 6, EL_COLOR[el]);
+  g.text(CENTER, 41, EL_NAME[el], C_BLACK, 1, MIDDLE);
+  // the four equipped skills
+  for (int i = 0; i < 4; i++) {
+    int x = CENTER - 75 + i * 50;
+    uint8_t id = eq[i] % SK_COUNT;
+    bool s = page == 0 ? i == sel : i == skSlot;
+    if (s) g.roundRect(x - 25, 56, 50, 48, 8, page == 0 ? C_GOLD : C_DIM);
+    g.roundRect(x - 23, 58, 46, 44, 7, C_PANEL);
+    drawIcon(g, skillIcon(id, el), x, 72, 1);
+    int t = SKILLS[id].tier;
+    for (int k = 0; k < t; k++) g.fillCircle(x - (t - 1) * 3 + k * 6, 86, 2, C_RED);
+    g.text(x, 92, skillName(b.species, el, id, true), C_TEXT, 1, MIDDLE);
+  }
+  if (page == 0) {
+    g.text(CENTER, 120, "PICK A SLOT TO CHANGE", C_DIM, 1, MIDDLE);
+    g.text(CENTER, 134, skillName(b.species, el, eq[sel] % SK_COUNT, false), C_GOLD, 2, MIDDLE);
+    g.text(CENTER, 200, "A:NEXT B:CHANGE C:DONE", C_DIM, 1, MIDDLE);
+    return;
+  }
+  // the library: all seven skills, the cursor in gold
+  for (int i = 0; i < SK_COUNT; i++) {
+    int y = 112 + i * 13;
+    bool s = i == sel;
+    bool on = false;
+    for (int k = 0; k < 4; k++) on |= eq[k] == i;
+    if (s) g.roundRect(38, y - 2, 164, 12, 4, C_PANEL);
+    drawIconFaded(g, skillIcon(i, el), 48, y + 4, 1, s ? 0 : 0.4f, s ? C_PANEL : C_BG);
+    g.text(60, y, skillName(b.species, el, i, false), s ? C_GOLD : on ? C_TEXT : C_DIM, 1);
+    int t = SKILLS[i].tier;
+    for (int k = 0; k < t; k++) g.fillCircle(170 + k * 6, y + 3, 2, on ? C_RED : C_DIM);
+  }
+  g.text(CENTER, 206, "B:PUT IN C:BACK", C_DIM, 1, MIDDLE);
 }
 
 }  // namespace bb

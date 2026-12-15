@@ -31,6 +31,26 @@ out += ['};', '', '''void drawIcon(Gfx &g, Icon id, int cx, int cy, int s) {
     }
 }
 
+void drawIconFaded(Gfx &g, Icon id, int cx, int cy, int s, float fade, uint16_t bg) {
+  if (id >= IC_COUNT) return;
+  int x0 = cx - 8 * s, y0 = cy - 8 * s;
+  for (int y = 0; y < 16; y++)
+    for (int x = 0; x < 16; x++) {
+      char ch = ICONS[id][y][x];
+      if (ch == '.') continue;
+      for (int k = 0; PAL_KEYS[k]; k++)
+        if (PAL_KEYS[k] == ch) {
+          g.fillRect(x0 + x * s, y0 + y * s, s, s, mix565(PAL_COLS[k], bg, fade));
+          break;
+        }
+    }
+}
+
+Icon elementIcon(uint8_t el) {
+  static const Icon E[7] = {IC_EL_EARTH, IC_WATER, IC_EL_WIND, IC_EL_FIRE, IC_EL_THUNDER, IC_EL_LIGHT, IC_EL_DARK};
+  return E[el % 7];
+}
+
 }  // namespace bb''']
 p = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'core', 'icons.cpp')
 open(p, 'w').write('\n'.join(out) + '\n')
