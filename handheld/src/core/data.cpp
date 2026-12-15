@@ -61,10 +61,27 @@ const LarvaInfo GRUB[SPECIES_COUNT] = {
     {90, 11, 30, HEX(0xcc8430), HEX(0xf4ecd4), HEX(0x968870), false},   // Sambar (Odontolabis)
 };
 
-const char *const SYMBOL_NAME[S_COUNT] = {"TACKLE", "GRAB", "SPECIAL", "GUARD", "CRIT!", "MISS", "ELEMENT", "ELEMENT!"};
-const uint8_t SYMBOL_POWER[S_COUNT] = {12, 17, 22, 0, 26, 0, 16, 25};
+const StorySkill STORY_SKILL[STORY_SKILLS] = {
+    {"QUICK JAB",   "JAB",     2, 19, SFX_FIRST,  "ALWAYS GOES FIRST"},
+    {"SHELL BASH",  "SHELL",   2, 18, SFX_SHELL,  "HIT AND HARDEN"},
+    {"VENOM BITE",  "VENOM",   3, 18, SFX_BLEED,  "POISON 3 TURNS"},
+    {"STUN HORN",   "STUN",    3, 20, SFX_STUN,   "RIVAL SKIPS A TURN"},
+    {"LEECH CLAMP", "LEECH",   3, 22, SFX_DRAIN,  "HEALS HALF THE HIT"},
+    {"IRON PIERCE", "PIERCE",  4, 26, SFX_PIERCE, "GOES THROUGH SHELL"},
+    {"TWIN HORNS",  "TWIN",    4, 17, SFX_DOUBLE, "HITS TWICE"},
+    {"METEOR DROP", "METEOR",  4, 34, SFX_HEAVY,  "HUGE, GOES LAST"},
+    {"SKY TOSS",    "SKYTOSS", 5, 30, SFX_TOSS,   "HIT AND BREAK SHELL"},
+    {"KING CRUSH",  "KING",    5, 38, SFX_KING,   "PIERCE AND STUN"},
+};
+
+const char *const SYMBOL_NAME[S_COUNT] = {"TACKLE", "GRAB", "SPECIAL", "GUARD", "CRIT!", "MISS", "ELEMENT", "ELEMENT!",
+                                          "QUICK JAB", "SHELL BASH", "VENOM BITE", "STUN HORN", "LEECH CLAMP",
+                                          "IRON PIERCE", "TWIN HORNS", "METEOR DROP", "SKY TOSS", "KING CRUSH"};
+const uint8_t SYMBOL_POWER[S_COUNT] = {12, 17, 22, 0, 26, 0, 16, 25, 19, 18, 18, 20, 22, 26, 17, 34, 30, 38};
 const uint16_t SYMBOL_COLOR[S_COUNT] = {HEX(0xd69a45), HEX(0xffb627), HEX(0xef5a3f), HEX(0x4fb0e8),
-                                        HEX(0xffe066), HEX(0x6b5a4a), HEX(0x9ad0ff), HEX(0xc0a0ff)};
+                                        HEX(0xffe066), HEX(0x6b5a4a), HEX(0x9ad0ff), HEX(0xc0a0ff),
+                                        HEX(0xffd0a0), HEX(0xa0c8ff), HEX(0xa0e070), HEX(0xffe066), HEX(0xff8080),
+                                        HEX(0xd0d0e0), HEX(0xffb627), HEX(0xff6a3a), HEX(0x8ad8ff), HEX(0xffd700)};
 
 const char *const CAUSE_NAME[] = {"",          "STARVED",       "DRIED OUT",  "SOIL TOO WET",
                                   "SOIL HEAT", "STRESS",        "GREEN MOLD", "MITES",

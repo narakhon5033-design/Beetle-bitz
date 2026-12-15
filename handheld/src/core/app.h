@@ -14,11 +14,11 @@ namespace bb {
 enum Scene : uint8_t {
   SC_HOME, SC_STATUS, SC_FOOD, SC_TRAIN_PICK, SC_TRAIN, SC_TRAIN_DONE, SC_ARENA,
   SC_LINK_ROLE, SC_LINK_WAIT, SC_BATTLE, SC_BATTLE_END, SC_BOOK, SC_TANK, SC_NEW,
-  SC_CLOCK, SC_CONFIRM, SC_PLAY, SC_GAME, SC_GAME_END, SC_BAG, SC_SKILLS, SC_DUNGEON, SC_LOOT
+  SC_CLOCK, SC_CONFIRM, SC_PLAY, SC_GAME, SC_GAME_END, SC_BAG, SC_SKILLS, SC_DUNGEON, SC_LOOT, SC_STORY
 };
 
 enum MenuItem : uint8_t {
-  M_STATUS, M_FEED, M_WATER, M_CLEAN, M_HEAL, M_ZIP, M_PLAY, M_BAG, M_SKILL, M_TRAIN, M_ARENA, M_DUNGEON, M_LINK, M_BOOK, M_TANK, M_CLOCK, M_COUNT
+  M_STATUS, M_FEED, M_WATER, M_CLEAN, M_HEAL, M_ZIP, M_PLAY, M_BAG, M_SKILL, M_TRAIN, M_STORY, M_ARENA, M_DUNGEON, M_LINK, M_BOOK, M_TANK, M_CLOCK, M_COUNT
 };
 
 class App {
@@ -63,6 +63,10 @@ class App {
   Loot loot;              // prizes from the last boss win
   bool haveLoot = false;
   int16_t coinsGot = 0;   // coins from the last fight or training
+  int8_t story = -1;      // story stage being fought, -1 if none
+  int8_t lootStage = -1;  // loot screen: story stage, -1 = the dungeon
+  bool rankUp = false;
+  uint8_t cpuOk = 55;     // how often the CPU lands its move (percent)
   bool havePick[2] = {false, false};
   Symbol pick[2];
   uint8_t power[2] = {0, 0};
@@ -175,6 +179,7 @@ class App {
   void drawSkills(Gfx &g);
   void drawDungeon(Gfx &g);
   void drawLoot(Gfx &g);
+  void drawStory(Gfx &g);
   void drawDisaster(Gfx &g, uint8_t dis);
   void drawList(Gfx &g, const char *title, const char *const *items, int n, int selIdx);
   // Two big picture tiles side by side; the picked one is framed in gold.

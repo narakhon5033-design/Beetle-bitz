@@ -56,6 +56,9 @@ Fighter cpuFighter(uint32_t &rng, int league);
 // Its HP is sized to the team that comes in (1..3 beetles).
 Fighter bossFighter(uint32_t now, int team = 3);
 constexpr float BOSS_HP = 3.6f;
+// Rival idx (0..2) in story stage s (0..49), against a team of `team`.
+// Stronger with every stage; every tenth stage is a single big boss.
+Fighter storyFighter(int s, int idx, int team);
 
 void battleStart(Battle &b, uint32_t seed);
 void makeReel(const Fighter &f, Symbol out[REEL]);

@@ -58,6 +58,9 @@ enum Icon : uint8_t {
   IC_BOSS,
   IC_COIN,
   IC_LOCK,
+  IC_STORY,
+  IC_RANK,
+  IC_HURT,
   IC_COUNT
 };
 

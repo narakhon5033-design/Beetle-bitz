@@ -10,10 +10,10 @@ namespace bb {
 
 static const char *const MENU_NAME[M_COUNT] = {"STATUS", "FEED", "WATER", "CLEAN", "HEAL",
                                                "ZIP",    "PLAY", "BAG",   "SKILL", "TRAIN",
-                                               "ARENA",  "DUNGEON", "LINK", "BOOK",  "TANK",  "CLOCK"};
+                                               "STORY", "ARENA",  "DUNGEON", "LINK", "BOOK",  "TANK",  "CLOCK"};
 static const Icon MENU_ICON[M_COUNT] = {IC_STATUS, IC_FEED, IC_WATER, IC_CLEAN, IC_HEAL,
                                         IC_ZIP,    IC_PLAY, IC_BAG,   IC_SKILL, IC_TRAIN,
-                                        IC_ARENA,  IC_DUNGEON, IC_LINK, IC_BOOK,  IC_TANK,  IC_CLOCK};
+                                        IC_STORY, IC_ARENA,  IC_DUNGEON, IC_LINK, IC_BOOK,  IC_TANK,  IC_CLOCK};
 static const Icon ITEM_ICON[IT_COUNT] = {IC_IT_FOOD, IC_IT_WATER, IC_IT_VITA, IC_IT_SKIN, IC_IT_TIME};
 static const char *const ITEM_HELP[IT_COUNT] = {"FULL FOOD / NOT HUNGRY", "BEST SOIL / STAMINA +1",
                                                 "ALL STATS UP", "NEW COLOUR", "LARVA AND PUPA GROW FAST"};
@@ -259,8 +259,10 @@ void App::update(uint32_t now, uint8_t pressed) {
       if (pressed & BTN_C) go(SC_HOME);
       if (pressed & BTN_B) {
         dungeon = false;
+        story = -1;
         practice = sel == 1;
         league = practice ? 0 : (w.league < 5 ? w.league : 4);
+        cpuOk = (uint8_t)(45 + league * 10);
         startBattle(false, false, p.random32(), nullptr);
       }
       break;
@@ -314,11 +316,36 @@ void App::update(uint32_t now, uint8_t pressed) {
           p.save(w);
           practice = false;
           dungeon = true;
+          story = -1;
           league = 3;  // the boss handles its moves well
+          cpuOk = 75;
           startBattle(false, false, p.random32(), nullptr);
         }
       }
       break;
+
+    case SC_STORY: {
+      int last = w.storyDone < STORY_STAGES ? w.storyDone : STORY_STAGES - 1;  // stages open so far
+      if (pressed & BTN_A) sel = sel >= last ? 0 : sel + 1;
+      if (pressed & BTN_C) go(SC_HOME);
+      if (pressed & BTN_B) {
+        uint8_t ready[SLOTS];
+        if (rankOf(w) < storyRankNeed(sel)) {
+          char need[20];
+          snprintf(need, sizeof(need), "NEED %s", RANK_NAME[storyRankNeed(sel)]);
+          say(need, "RANK", 2000);
+        } else if (readyAdults(w, ready) < 1) {
+          say("NEED AN ADULT", "READY TO FIGHT", 2000);
+        } else {
+          practice = dungeon = false;
+          story = (int8_t)sel;
+          league = 0;
+          cpuOk = (uint8_t)(sel + 35 > 85 ? 85 : sel + 35);  // rivals play better stage by stage
+          startBattle(false, false, p.random32(), nullptr);
+        }
+      }
+      break;
+    }
 
     case SC_LOOT:
       if (pressed && ms - sceneAt > 800) {
@@ -439,6 +466,12 @@ void App::update(uint32_t now, uint8_t pressed) {
         if (pressed & BTN_C) {
           page = 0;
           sel = skSlot;
+        }
+        if ((pressed & BTN_B) && !skillOwned(w, (uint8_t)sel) && sel >= SK_ST0) {
+          char where[20];
+          snprintf(where, sizeof(where), "STAGE %d-%d", (sel - SK_ST0) * 5 + 1, (sel - SK_ST0) * 5 + 5);
+          say("WIN IT IN STORY", where, 1800);
+          break;
         }
         if ((pressed & BTN_B) && !skillOwned(w, (uint8_t)sel)) {
           // locked: buy it with coins, then it goes straight into the slot
@@ -595,9 +628,15 @@ void App::doMenu(MenuItem m) {
       else go(SC_TRAIN_PICK);
       break;
     case M_ARENA:
+    case M_STORY:
     case M_DUNGEON:
     case M_LINK: {
       uint8_t ready[SLOTS];
+      if (m == M_STORY) {  // story stages also take a team of one to three
+        go(SC_STORY);
+        sel = w.storyDone < STORY_STAGES ? w.storyDone : STORY_STAGES - 1;
+        break;
+      }
       if (m == M_DUNGEON) {  // the dungeon takes a team of one to three
         if (readyAdults(w, ready) < 1) say("NEED AN ADULT", "READY TO FIGHT", 2200);
         else go(SC_DUNGEON);
@@ -662,6 +701,16 @@ void App::startBattle(bool isLink, bool isHost, uint32_t seed, const FighterWire
   uint32_t r = seed ^ 0xA5A5A5A5u;
   for (int i = 0; i < TEAM; i++)
     bt.t[1 - mySide][i] = opp ? fighterFromWire(opp[i]) : cpuFighter(r, league);
+  if (story >= 0 && !isLink) {
+    int n = storyEnemies(story);
+    for (int i = 0; i < TEAM; i++) {
+      bt.t[1][i] = storyFighter(story, i, team);
+      if (i >= n) {
+        bt.t[1][i].hp = 0;
+        bt.t[1][i].maxHp = 1;
+      }
+    }
+  }
   if (dungeon && !isLink) {
     // the boss of the day: one huge beetle of today's element, the size of
     // three. The other two places stay empty.
@@ -725,8 +774,8 @@ void App::endChallenge(bool ok) {
 
 // Timing zone and slide speed by skill tier (1..4): the stronger the skill,
 // the smaller the zone and the faster it slides.
-static const float TIER_ZONE[5] = {0, 0.32f, 0.23f, 0.15f, 0.09f};
-static const float TIER_SPEED[5] = {0, 0.9f, 1.25f, 1.7f, 2.3f};
+static const float TIER_ZONE[6] = {0, 0.32f, 0.23f, 0.15f, 0.09f, 0.07f};
+static const float TIER_SPEED[6] = {0, 0.9f, 1.25f, 1.7f, 2.3f, 2.7f};
 static const uint8_t DEFAULT_EQUIP[4] = {SK_RAM, SK_ELEM1, SK_SPECIAL, SK_ELEM2};
 
 // Picture for each skill in the library.
@@ -738,7 +787,12 @@ static Icon skillIcon(uint8_t id, uint8_t el) {
     case SK_ELEM1:
     case SK_ELEM2: return elementIcon(el);
     case SK_SPECIAL: return IC_STAR;
-    default: return IC_ARENA;
+    case SK_CRUSH: return IC_ARENA;
+    default: {
+      static const Icon FX[STORY_SKILLS] = {IC_SPEED, IC_SHIELD, IC_EL_FIRE, IC_EL_THUNDER, IC_HEAL,
+                                            IC_POWER, IC_SKILL,  IC_QUAKE,   IC_EL_WIND,    IC_BOSS};
+      return FX[STORY_SKILL[(id - SK_ST0) % STORY_SKILLS].fx];
+    }
   }
 }
 
@@ -776,7 +830,7 @@ void App::submitPick() {
   havePick[mySide] = true;
   if (!linked) {
     // the CPU handler gets better in higher leagues
-    int okChance = 45 + league * 10;
+    int okChance = cpuOk;
     bool ok = (int)(p.random32() % 100) < okChance;
     uint8_t q = (uint8_t)(50 + p.random32() % 51);
     pick[opp] = symFor(ok, q);
@@ -945,16 +999,28 @@ void App::finishBattle() {
     b.hunger = b.hunger + 10 > 100 ? 100 : b.hunger + 10;
     if (won) b.wins++;
     else b.losses++;
-    // Arena knock-outs can be fatal. Friendly link battles never kill.
-    if (!linked && !practice && !dungeon && f.hp <= 0) {
-      int chance = 8 + (int)(b.injury / 4);
-      if ((int)(p.random32() % 100) < chance) {
-        killBeetle(w, b, C_BATTLE, now);
+    // Knock-outs can be fatal. Friendly link battles and practice never kill.
+    if (!linked && !practice) {
+      int chance = 0;
+      Cause why = C_BATTLE;
+      if (f.injury >= 25 && f.hp <= 0) {  // sent in hurt without healing first: risky
+        chance = 20 + (int)(f.injury / 2);
+        why = C_HURT;
+      } else if (!dungeon && story < 0 && f.hp <= 0) {
+        chance = 8 + (int)(b.injury / 4);  // the arena is dangerous anyway
+      }
+      if (chance && (int)(p.random32() % 100) < chance) {
+        killBeetle(w, b, why, now);
         if (deathN < 3) snprintf(deaths[deathN++], sizeof(deaths[0]), "%s", NAMES[b.nameIdx]);
       }
     }
   }
-  if (!linked && !practice && !dungeon && won && league == w.league && w.league < 5) w.league++;
+  if (!linked && !practice && !dungeon && story < 0 && won && league == w.league && w.league < 5) w.league++;
+  // rank points: every win counts, harder fights count more
+  {
+    int pts = !won ? 1 : linked ? 5 : practice ? 1 : dungeon ? 8 : story >= 0 ? 3 + story / 5 : 6;
+    rankUp = addRankPts(w, pts);
+  }
   // coins: more for a stronger rival
   {
     float pw[2] = {0, 0};
@@ -965,14 +1031,22 @@ void App::finishBattle() {
       }
     float ratio = pw[mySide] > 0 ? pw[1 - mySide] / pw[mySide] : 1;
     coinsGot = (int16_t)fightCoins(won, dungeon, linked, practice, ratio);
+    if (story >= 0) coinsGot = (int16_t)(won ? storyCoins(story) : 3);  // later stages pay more
     addCoins(w, coinsGot);
   }
   haveLoot = false;
   if (dungeon && won) {
     loot = dungeonLoot(w, p.random32());
+    lootStage = -1;
+    haveLoot = true;
+  }
+  if (story >= 0 && won) {
+    loot = storyLoot(w, story, p.random32());
+    lootStage = story;
     haveLoot = true;
   }
   dungeon = false;
+  story = -1;
   if (linked) p.linkEnd();
   p.save(w);
   tone(won ? 1760 : 220, won ? 300 : 500);
@@ -1182,6 +1256,7 @@ void App::draw(Gfx &g) {
     case SC_SKILLS: drawSkills(g); break;
     case SC_DUNGEON: drawDungeon(g); break;
     case SC_LOOT: drawLoot(g); break;
+    case SC_STORY: drawStory(g); break;
     case SC_HOME: drawHome(g); break;
     case SC_STATUS: drawStatus(g); break;
     case SC_FOOD: {
@@ -1638,7 +1713,14 @@ void App::drawHome(Gfx &g) {
   if (a & AL_DIRTY) al[an++] = IC_CLEAN;
   if (a & AL_SICK) al[an++] = IC_STATUS;
   if (a & AL_HUNGRY) al[an++] = IC_FEED;
-  if (needsHeal(b)) al[an++] = IC_HEAL;
+  if (needsHeal(b)) al[an++] = IC_HURT;
+  // hurt: a bandage and a red wound bar under the name, whatever is on screen
+  if ((b.stage == LARVA || b.stage == PUPA || b.stage == ADULT) && b.injury >= 10 && menu < 0) {
+    bool bad = b.injury >= 25;
+    if (!bad || frameN) drawIcon(g, IC_HURT, 52, 76, 1);
+    g.roundRect(40, 86, 26, 6, 2, C_INK);
+    g.bar(41, 87, 24, 4, b.injury / 100.0f, C_RED, rgb565(0xe8, 0xf2, 0xd8));
+  }
   if (b.stage != DEAD) {
     int ax = CENTER - (an * 34) / 2;
     for (int i = 0; i < an && menu < 0; i++) {
@@ -2000,7 +2082,8 @@ void App::drawBattle(Gfx &g) {
   // top panel: names, HP, team dots
   g.roundRect(40, 16, 160, 40, 10, C_PANEL);
   g.text(48, 21, NAMES[me.nameIdx], C_GOLD, 1, LEFT);
-  const char *enName = dungeon ? "BOSS" : NAMES[en.nameIdx];
+  if (me.injury >= 25) drawIcon(g, IC_HURT, 50 + Gfx::textWidth(NAMES[me.nameIdx], 1) + 8, 24, 1);  // came in hurt
+  const char *enName = dungeon || (story >= 0 && storyBoss(story)) ? "BOSS" : NAMES[en.nameIdx];
   g.text(192 - Gfx::textWidth(enName, 1), 21, enName, C_RED, 1, LEFT);
   auto hp = [&](int side, const Fighter &ft, int x) {
     int idx = (int)(&ft - &bt.t[side][0]);
@@ -2167,6 +2250,7 @@ void App::drawTank(Gfx &g) {
     } else {
       drawBeetle(g, b, x, y - 6, 1, 0);
       g.text(x, y + 26, STAGE_NAME[b.stage], b.stage == DEAD ? rgb565(0xb0, 0x20, 0x20) : C_INK, 1, MIDDLE);
+      if (needsHeal(b)) drawIcon(g, IC_HURT, x + 30, y - 26, 1);  // hurt: heal before a fight
     }
   }
 }
@@ -2356,16 +2440,22 @@ void App::drawDungeon(Gfx &g) {
 
 void App::drawLoot(Gfx &g) {
   frame(g, rgb565(0x24, 0x1e, 0x2c));
-  g.text(CENTER, 30, "BOSS DOWN!", C_GOLD, 2, MIDDLE);
-  g.text(CENTER, 50, "YOU GOT", C_DIM, 1, MIDDLE);
-  static const char *const TIER[4] = {"COMMON", "GOOD", "BIG", "RARE!"};
+  char title[24];
+  if (lootStage >= 0) snprintf(title, sizeof(title), "STAGE %d CLEAR!", lootStage + 1);
+  else snprintf(title, sizeof(title), "BOSS DOWN!");
+  g.text(CENTER, 30, title, C_GOLD, 2, MIDDLE);
+  g.text(CENTER, 50, loot.n ? "YOU GOT" : "NO DROP THIS TIME", C_DIM, 1, MIDDLE);
+  const char *const TIER[4] = {"COMMON", "GOOD", lootStage >= 0 ? "GOOD" : "BIG", lootStage >= 0 ? "NEW SKILL!" : "RARE!"};
   const uint16_t TCOL[4] = {C_DIM, C_GREEN, C_GOLD, rgb565(0xf0, 0xa8, 0xe0)};
   for (int i = 0; i < loot.n; i++) {
     int y = 74 + i * 32;
     uint8_t k = loot.kind[i], t = loot.tier[i] & 3;
-    bool rare = k == LOOT_RARE;
-    Icon ic = k == LOOT_EGG ? IC_EGG : rare ? IC_RARE_EGG : ITEM_ICON[k % IT_COUNT];
-    const char *nm = k == LOOT_EGG ? "BEETLE EGG" : rare ? "RARE EGG" : ITEM_NAME[k % IT_COUNT];
+    bool skillDrop = k >= LOOT_SKILL && k < LOOT_SKILL + STORY_SKILLS;
+    bool rare = k == LOOT_RARE || skillDrop;
+    Icon ic = k == LOOT_EGG ? IC_EGG : k == LOOT_RARE ? IC_RARE_EGG
+              : skillDrop ? skillIcon((uint8_t)(SK_ST0 + k - LOOT_SKILL), 0) : ITEM_ICON[k % IT_COUNT];
+    const char *nm = k == LOOT_EGG ? "BEETLE EGG" : k == LOOT_RARE ? "RARE EGG"
+                     : skillDrop ? STORY_SKILL[k - LOOT_SKILL].name : ITEM_NAME[k % IT_COUNT];
     if (rare && ((ms / 200) & 1)) g.roundRect(38, y - 2, 164, 30, 8, TCOL[3]);
     g.roundRect(40, y, 160, 26, 7, C_PANEL);
     drawIcon(g, ic, 58, y + 13, 1);
@@ -2374,8 +2464,75 @@ void App::drawLoot(Gfx &g) {
   }
   char buf[28];
   coinLine(g, CENTER, 178, "+", coinsGot, C_GOLD);
-  snprintf(buf, sizeof(buf), "RARE EGG NEXT %d.%d%%", rareEggRate(w) / 10, rareEggRate(w) % 10);
-  g.text(CENTER, 204, buf, C_DIM, 1, MIDDLE);
+  if (rankUp) {
+    snprintf(buf, sizeof(buf), "RANK UP! %s", RANK_NAME[rankOf(w)]);
+    g.text(CENTER, 204, buf, RANK_COLOR[rankOf(w)], 1, MIDDLE);
+  } else if (lootStage < 0) {
+    snprintf(buf, sizeof(buf), "RARE EGG NEXT %d.%d%%", rareEggRate(w) / 10, rareEggRate(w) % 10);
+    g.text(CENTER, 204, buf, C_DIM, 1, MIDDLE);
+  }
+}
+
+void App::drawStory(Gfx &g) {
+  int s = sel % STORY_STAGES;
+  int ch = s / 10;
+  static const uint16_t CH_COL[5] = {rgb565(0x24, 0x3a, 0x22), rgb565(0x1c, 0x30, 0x40), rgb565(0x42, 0x22, 0x18),
+                                     rgb565(0x22, 0x30, 0x44), rgb565(0x3a, 0x2e, 0x14)};
+  frame(g, CH_COL[ch]);
+  // rank badge
+  int rk = rankOf(w);
+  drawIcon(g, IC_RANK, CENTER - 40, 22, 1);
+  g.text(CENTER - 28, 18, RANK_NAME[rk], RANK_COLOR[rk], 1);
+  char buf[32];
+  snprintf(buf, sizeof(buf), "%lu", (unsigned long)w.coins);
+  drawIcon(g, IC_COIN, CENTER + 30, 22, 1);
+  g.text(CENTER + 40, 18, buf, C_GOLD, 1);
+  // stage and chapter
+  snprintf(buf, sizeof(buf), "STAGE %d", s + 1);
+  g.text(CENTER, 36, buf, C_GOLD, 2, MIDDLE);
+  g.text(CENTER, 56, CHAPTER_NAME[ch], C_TEXT, 1, MIDDLE);
+  // rivals: one picture each, a crown for the boss; difficulty stars
+  int n = storyEnemies(s);
+  for (int i = 0; i < n; i++) {
+    int x = CENTER - (n - 1) * 22 + i * 44;
+    drawIcon(g, storyBoss(s) ? IC_BOSS : IC_ARENA, x, 78, storyBoss(s) ? 2 : 1);
+  }
+  int stars = 1 + s / 10;
+  for (int i = 0; i < 5; i++) {
+    int x = CENTER - 36 + i * 18;
+    drawIconFaded(g, IC_STAR, x, 102, 1, i < stars ? 0 : 0.7f, CH_COL[ch]);
+  }
+  // the three drops with their chances
+  uint8_t kind[3];
+  storyDrops(s, kind);
+  for (int k = 0; k < 3; k++) {
+    int y = 116 + k * 17;
+    bool sk = k == 2;
+    uint8_t sid = (uint8_t)(SK_ST0 + kind[2] - LOOT_SKILL);
+    bool got = sk ? skillOwned(w, sid) : (w.storyGot[s] >> k) & 1;
+    g.roundRect(34, y, 172, 15, 5, sk ? rgb565(0x4a, 0x2a, 0x4a) : C_PANEL);
+    drawIcon(g, sk ? skillIcon(sid, 0) : ITEM_ICON[kind[k] % IT_COUNT], 44, y + 7, 1);
+    g.text(56, y + 4, sk ? STORY_SKILL[kind[2] - LOOT_SKILL].name : ITEM_NAME[kind[k] % IT_COUNT],
+           sk ? rgb565(0xf0, 0xa8, 0xe0) : C_TEXT, 1);
+    if (sk && got) snprintf(buf, sizeof(buf), "OWNED");
+    else snprintf(buf, sizeof(buf), "%d%%", storyRate(w, s, k));
+    g.text(200, y + 4, buf, got ? C_GREEN : C_GOLD, 1, RIGHT);
+  }
+  // how many clears so far and the promise of the third
+  int c = w.storyClears[s];
+  if (c >= 2 || skillOwned(w, (uint8_t)(SK_ST0 + kind[2] - LOOT_SKILL)))
+    snprintf(buf, sizeof(buf), "CLEARED %d", c);
+  else snprintf(buf, sizeof(buf), "CLEARED %d  3RD = SKILL!", c);
+  g.text(CENTER, 172, buf, C_DIM, 1, MIDDLE);
+  if (rk < storyRankNeed(s)) {
+    snprintf(buf, sizeof(buf), "NEED %s RANK", RANK_NAME[storyRankNeed(s)]);
+    g.text(CENTER, 188, buf, C_RED, 1, MIDDLE);
+  } else {
+    snprintf(buf, sizeof(buf), "WIN: +%d", storyCoins(s));
+    g.text(CENTER - 4, 188, buf, C_GOLD, 1, MIDDLE);
+    drawIcon(g, IC_COIN, CENTER + 38, 191, 1);
+  }
+  g.text(CENTER, 206, "A:NEXT B:FIGHT C:BACK", C_DIM, 1, MIDDLE);
 }
 
 void App::drawSkills(Gfx &g) {
@@ -2411,9 +2568,12 @@ void App::drawSkills(Gfx &g) {
     g.text(CENTER, 200, "A:NEXT B:CHANGE C:DONE", C_DIM, 1, MIDDLE);
     return;
   }
-  // the library: all seven skills, the cursor in gold
-  for (int i = 0; i < SK_COUNT; i++) {
-    int y = 112 + i * 13;
+  // the library, seven rows at a time around the cursor
+  int top = sel - 3;
+  if (top > SK_COUNT - 7) top = SK_COUNT - 7;
+  if (top < 0) top = 0;
+  for (int i = top; i < top + 7 && i < SK_COUNT; i++) {
+    int y = 112 + (i - top) * 13;
     bool s = i == sel;
     bool on = false;
     for (int k = 0; k < 4; k++) on |= eq[k] == i;
@@ -2425,13 +2585,18 @@ void App::drawSkills(Gfx &g) {
     if (own) {
       int t = SKILLS[i].tier;
       for (int k = 0; k < t; k++) g.fillCircle(170 + k * 6, y + 3, 2, on ? C_RED : C_DIM);
+    } else if (i >= SK_ST0) {
+      char pb[8];  // story skills: found in this stage group
+      snprintf(pb, sizeof(pb), "ST%d", (i - SK_ST0) * 5 + 1);
+      g.text(198, y, pb, rgb565(0xf0, 0xa8, 0xe0), 1, RIGHT);
     } else {
       char pb[8];
       snprintf(pb, sizeof(pb), "%d", SKILL_PRICE[i]);
       g.text(198, y, pb, w.coins >= SKILL_PRICE[i] ? C_GOLD : rgb565(0x9a, 0x70, 0x30), 1, RIGHT);
     }
   }
-  g.text(CENTER, 206, skillOwned(w, (uint8_t)sel) ? "B:PUT IN C:BACK" : "B:BUY C:BACK", C_DIM, 1, MIDDLE);
+  g.text(CENTER, 206, skillOwned(w, (uint8_t)sel) ? "B:PUT IN C:BACK" : sel >= SK_ST0 ? "FROM STORY  C:BACK" : "B:BUY C:BACK",
+         C_DIM, 1, MIDDLE);
 }
 
 }  // namespace bb

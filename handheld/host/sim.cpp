@@ -861,6 +861,7 @@ static void testEggsDungeon() {
   // the bag with eggs
   w5.eggs = 2;
   w5.rareEggs = 1;
+  w5.items[IT_FOOD] = 1;  // the bag opens on the first item you have
   w5.slot[3].stage = EMPTY;
   press(a5, p5, ms, BTN_C);
   press(a5, p5, ms, BTN_A);
@@ -872,6 +873,176 @@ static void testEggsDungeon() {
   CHECK(w5.slot[3].stage == EGG && elementOf(w5, 3) == NORMAL && w5.active == 3, "rare egg from the bag: st=%d el=%d act=%d scene=%d eggs=%d", w5.slot[3].stage, elementOf(w5, 3), w5.active, a5.scene, w5.rareEggs);
   press(a5, p5, ms, BTN_B, 30);
   shot(a5, "37_rare_egg");
+}
+
+// Story mode, ranks, and death from fighting hurt.
+static void testStory() {
+  // balance: a well-raised team of three against stages 1, 10, 25, 40 and 50
+  const int ST[10] = {0, 7, 9, 19, 24, 29, 34, 39, 44, 49};
+  int prev = 101;
+  printf("story win rate (raised team of 3):");
+  for (int k = 0; k < 10; k++) {
+    int s = ST[k], wins = 0;
+    for (int game = 0; game < 300; game++) {
+      Battle bt;
+      battleStart(bt, 900 + game * 31 + s);
+      for (int i = 0; i < TEAM; i++) {
+        Beetle be;
+        memset(&be, 0, sizeof(be));
+        be.species = (game + i) % SPECIES_COUNT;
+        const Species &sp = SPECIES[be.species];
+        be.hp = sp.hp * 1.12f;
+        be.atk = sp.atk * 1.1f;
+        be.def = sp.def * 1.1f;
+        be.spd = sp.spd * 1.1f;
+        bt.t[0][i] = fighterFromBeetle(be, -1, (uint8_t)((game + i) % EL_BASIC));
+        bt.t[1][i] = storyFighter(s, i, 3);
+        if (i >= storyEnemies(s)) bt.t[1][i].hp = 0, bt.t[1][i].maxHp = 1;
+      }
+      Symbol r0[REEL], r1[REEL];
+      int guard = 0;
+      while (bt.winner < 0 && guard++ < 300) {
+        makeReel(bt.t[0][bt.act[0]], r0);
+        makeReel(bt.t[1][bt.act[1]], r1);
+        battleRound(bt, r0[battleRand(bt) % REEL], r1[battleRand(bt) % REEL]);
+      }
+      if (bt.winner == 0) wins++;
+    }
+    int pct = wins / 3;
+    printf(" S%d=%d%%", s + 1, pct);
+    if (!storyBoss(s)) {
+      CHECK(pct <= prev + 5, "later stages are harder (stage %d)", s + 1);
+      prev = pct;
+    }
+  }
+  printf("\n");
+
+  // drops: items more often than the skill, missing drops get easier, the third clear gives the skill
+  uint32_t t = makeTime(2026, 12, 17, 9, 0);
+  World w;
+  worldInit(w, t);
+  CHECK(storyRate(w, 0, 0) > storyRate(w, 0, 2) && storyRate(w, 0, 1) > storyRate(w, 0, 2), "items drop more than skills");
+  int r1 = storyRate(w, 3, 1);
+  int got = 0, clearsToSkill = 0;
+  for (int c = 0; c < 3; c++) {
+    Loot l = storyLoot(w, 3, 5u + c * 977u);
+    for (int i = 0; i < l.n; i++)
+      if (l.kind[i] >= LOOT_SKILL) got++, clearsToSkill = c + 1;
+    if (c == 0 && !(w.storyGot[3] & 2)) CHECK(storyRate(w, 3, 1) > r1, "a missing item gets easier");
+  }
+  CHECK(got == 1 && skillOwned(w, SK_ST0), "the stage's skill comes by the third clear (clear %d)", clearsToSkill);
+  CHECK(storyRate(w, 3, 2) == 0, "nothing more to find once owned");
+  CHECK(w.storyDone == 0, "a replay of a later stage does not move progress");
+  storyLoot(w, 0, 1);
+  CHECK(w.storyDone == 1, "stage 1 cleared opens stage 2");
+  // rank
+  CHECK(rankOf(w) == 0, "rookie at first");
+  CHECK(addRankPts(w, 30) && rankOf(w) == 1, "bronze at 30 points");
+  CHECK(!addRankPts(w, 10), "no new rank yet");
+
+  // the story screen and a stage fight from the menu
+  World w5;
+  uint32_t t5 = t;
+  threeAdults(w5, t5, 2, 5, 7);
+  w5.storyDone = 12;
+  w5.rankPts = 90;
+  w5.storyClears[12] = 1;
+  w5.storyGot[12] = 1;
+  HostPlatform p5(77);
+  p5.t = t5;
+  App a5(w5, p5);
+  uint32_t ms = 1000;
+  a5.begin(ms);
+  press(a5, p5, ms, BTN_A);
+  for (int i = 0; i < M_STORY; i++) press(a5, p5, ms, BTN_A);
+  shot(a5, "38_menu_story");
+  press(a5, p5, ms, BTN_B);
+  CHECK(a5.scene == SC_STORY, "story opens, scene=%d", a5.scene);
+  shot(a5, "38_story");
+  // a champion team for the screenshots, cleared twice before: the third clear gives the skill
+  for (int i = 0; i < 3; i++) w5.slot[i].hp = 250, w5.slot[i].atk = 150, w5.slot[i].def = 120, w5.slot[i].spd = 80;
+  w5.storyClears[12] = 2;
+  press(a5, p5, ms, BTN_B);
+  CHECK(a5.scene == SC_BATTLE, "stage fight starts, scene=%d", a5.scene);
+  int steps = 0;
+  while (a5.scene == SC_BATTLE && steps < 20000) {
+    static const uint8_t K[3] = {BTN_A, BTN_B, BTN_C};
+    ms += 33;
+    a5.update(ms, (steps % 3 == 1) ? K[(steps / 3 * 7) % 3] : 0);
+    if (steps == 60) shot(a5, "39_story_fight");
+    steps++;
+  }
+  press(a5, p5, ms, 0, 30);
+  shot(a5, "39_story_end");
+  press(a5, p5, ms, BTN_B);
+  CHECK(a5.scene == SC_LOOT, "story loot, scene=%d", a5.scene);
+  shot(a5, "40_story_loot");
+  CHECK(skillOwned(w5, SK_ST0 + 2), "won VENOM BITE on the third clear of stage 13");
+  CHECK(w5.storyDone == 13, "stage 13 cleared");
+  press(a5, p5, ms, 0, 30);
+  press(a5, p5, ms, BTN_B);
+  // the library shows story skills: owned one, and the locked ones with their stages
+  press(a5, p5, ms, BTN_A);
+  for (int i = 0; i < M_SKILL; i++) press(a5, p5, ms, BTN_A);
+  press(a5, p5, ms, BTN_B);
+  press(a5, p5, ms, BTN_B);
+  for (int i = 0; i < SK_ST0 + 2; i++) press(a5, p5, ms, BTN_A);
+  shot(a5, "41_skills_story");
+  press(a5, p5, ms, BTN_C);
+  press(a5, p5, ms, BTN_C);
+
+  // fighting hurt: a beetle that is sent in hurt and knocked out may die
+  int died = 0, diedHealthy = 0;
+  for (int trial = 0; trial < 40; trial++) {
+    for (int hurt = 0; hurt < 2; hurt++) {
+      World w6;
+      uint32_t t6 = t;
+      threeAdults(w6, t6, 1, 3, 4);
+      for (int i = 0; i < 3; i++) {
+        w6.slot[i].hp = 20, w6.slot[i].atk = 5, w6.slot[i].def = 5;  // weak: sure to be knocked out
+        w6.slot[i].injury = hurt ? 60 : 0;
+      }
+      HostPlatform p6(100 + trial);
+      p6.t = t6;
+      App a6(w6, p6);
+      uint32_t m6 = 1000;
+      a6.begin(m6);
+      press(a6, p6, m6, BTN_A);
+      for (int i = 0; i < M_STORY; i++) press(a6, p6, m6, BTN_A);
+      press(a6, p6, m6, BTN_B);
+      press(a6, p6, m6, BTN_B);
+      int st = 0;
+      while (a6.scene == SC_BATTLE && st++ < 20000) {
+        m6 += 33;
+        a6.update(m6, (st % 3 == 1) ? (uint8_t)(1 << ((st / 3 * 7) % 3)) : 0);
+      }
+      if (trial == 0 && hurt) shot(a6, "42_died_hurt");
+      for (int i = 0; i < 3; i++)
+        if (w6.slot[i].stage == DEAD) {
+          CHECK(w6.slot[i].cause == C_HURT, "died of wounds");
+          (hurt ? died : diedHealthy)++;
+        }
+    }
+  }
+  printf("fighting hurt: %d deaths in 120 hurt knock-outs, %d when healed\n", died, diedHealthy);
+  CHECK(died > 20 && diedHealthy == 0, "hurt beetles can die, healed ones don't (story)");
+  // the hurt icon on the home screen and the tanks
+  World w7;
+  uint32_t t7 = t;
+  threeAdults(w7, t7, 0, 4, 6);
+  w7.slot[0].injury = 55;
+  w7.slot[1].injury = 40;
+  HostPlatform p7(5);
+  p7.t = t7;
+  App a7(w7, p7);
+  ms = 1000;
+  a7.begin(ms);
+  press(a7, p7, ms, 0, 10);
+  shot(a7, "43_hurt_home");
+  press(a7, p7, ms, BTN_A);
+  for (int i = 0; i < M_TANK; i++) press(a7, p7, ms, BTN_A);
+  press(a7, p7, ms, BTN_B);
+  shot(a7, "43_hurt_tanks");
 }
 
 // Every species' grub at L1, L2 and L3 (start and end) on one real-size scale.
@@ -975,6 +1146,7 @@ int main(int argc, char **argv) {
   testZipItems();
   screenshotsNew();
   testEggsDungeon();
+  testStory();
   larvaScale();
   printf(fails ? "%d CHECK(S) FAILED\n" : "ALL CHECKS PASSED\n", fails);
   return fails ? 1 : 0;

@@ -58,7 +58,8 @@ struct BookEntry {
 
 constexpr int SLOTS = 4;
 constexpr int BOOK_MAX = 48;
-constexpr uint32_t SAVE_MAGIC = 0xBEE71E07;
+constexpr uint32_t SAVE_MAGIC = 0xBEE71E08;
+constexpr uint32_t SAVE_MAGIC_V7 = 0xBEE71E07;  // before story mode and ranks
 constexpr uint32_t SAVE_MAGIC_V6 = 0xBEE71E06;  // before coins and the skill shop
 constexpr uint32_t SAVE_MAGIC_V5 = 0xBEE71E05;  // before eggs, the dungeon and tank clocks
 constexpr uint32_t SAVE_MAGIC_V4 = 0xBEE71E04;  // before elements, skills and disasters
@@ -71,7 +72,8 @@ extern const char *const DISASTER_NAME[DZ_COUNT];
 
 // Skill library: every beetle knows these seven and fights with the four it
 // has equipped. Tier 1..4: stronger skills need a harder timing press.
-enum SkillId : uint8_t { SK_RAM, SK_GUARD, SK_GRIP, SK_ELEM1, SK_SPECIAL, SK_ELEM2, SK_CRUSH, SK_COUNT };
+enum SkillId : uint8_t { SK_RAM, SK_GUARD, SK_GRIP, SK_ELEM1, SK_SPECIAL, SK_ELEM2, SK_CRUSH,
+                         SK_ST0, SK_COUNT = SK_ST0 + STORY_SKILLS };  // SK_ST0.. come from story mode
 struct SkillDef {
   uint8_t tier;
   Symbol sym;
@@ -125,10 +127,19 @@ struct World {
   uint16_t bossWins;
   // Added in version 7.
   uint32_t coins;
-  uint8_t skillsOwned;  // bit per SkillId
+  uint8_t skillsOwned;  // bit per SkillId below SK_ST0
+  // Added in version 8.
+  uint16_t storyOwned;  // bit per story skill
+  uint8_t storyDone;    // stages cleared in a row from stage 1 (0..50)
+  uint8_t storyClears[50];
+  uint8_t storyGot[50]; // which of the stage's three drops it has given (bits)
+  uint32_t rankPts;
 };
 
-inline bool skillOwned(const World &w, uint8_t id) { return (w.skillsOwned >> id) & 1; }
+inline bool skillOwned(const World &w, uint8_t id) {
+  return id < SK_ST0 ? (w.skillsOwned >> id) & 1 : (w.storyOwned >> (id - SK_ST0)) & 1;
+}
+
 // Buys skill id with coins. Returns false if owned already or too few coins.
 bool buySkill(World &w, uint8_t id);
 void addCoins(World &w, int n);
@@ -157,7 +168,7 @@ uint8_t bossSpecies(uint32_t now);
 // Chance of the rare egg on the next boss win, in tenths of a percent. It
 // starts tiny and grows with every win that did not give one.
 int rareEggRate(const World &w);
-// Prizes for beating the boss: put in the bag. kind: Item, or LOOT_EGG / LOOT_RARE.
+// Prizes for beating the boss: put in the bag. kind: Item, or LOOT_EGG / LOOT_RARE / LOOT_SKILL + i.
 constexpr uint8_t LOOT_EGG = 100, LOOT_RARE = 101;
 struct Loot {
   uint8_t n;
@@ -165,6 +176,33 @@ struct Loot {
   uint8_t tier[4];  // 0 common, 1 medium, 2 big, 3 rare
 };
 Loot dungeonLoot(World &w, uint32_t rnd);
+
+// ---- story mode: 50 stages, harder and richer as you go ----
+constexpr int STORY_STAGES = 50;
+extern const char *const CHAPTER_NAME[5];
+// Rivals in stage s (0-based): 1, 2 or 3 beetles; every tenth stage is a boss.
+int storyEnemies(int s);
+inline bool storyBoss(int s) { return s % 10 == 9; }
+// The rank needed to enter stage s (a new chapter every ten stages).
+inline int storyRankNeed(int s) { return s / 10; }
+// What stage s can give: two items and its story skill (LOOT_SKILL + index).
+constexpr uint8_t LOOT_SKILL = 110;
+void storyDrops(int s, uint8_t kind[3]);
+// Chance in percent of drop k (0..2) on the next win. Drops not found yet
+// get easier with every clear; the third clear always gives the skill.
+int storyRate(const World &w, int s, int k);
+// Prizes for clearing stage s (coins are counted apart).
+Loot storyLoot(World &w, int s, uint32_t rnd);
+int storyCoins(int s);
+
+// ---- rank: points from every win (and a little for a loss) ----
+constexpr int RANKS = 8;
+extern const char *const RANK_NAME[RANKS];
+extern const uint16_t RANK_PTS[RANKS];
+extern const uint16_t RANK_COLOR[RANKS];
+int rankOf(const World &w);
+// Adds rank points. Returns true on a new rank.
+bool addRankPts(World &w, int n);
 
 // Gives a new larva in slot i its random element and the starting skills.
 void slotNew(World &w, int i, uint32_t rnd);

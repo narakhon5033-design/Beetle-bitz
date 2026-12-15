@@ -100,6 +100,31 @@ Fighter bossFighter(uint32_t now, int team) {
   return f;
 }
 
+Fighter storyFighter(int s, int idx, int team) {
+  Beetle be;
+  memset(&be, 0, sizeof(be));
+  be.species = (uint8_t)((s * 7 + idx * 3 + 2) % SPECIES_COUNT);
+  be.nameIdx = (uint8_t)((s * 5 + idx) % NAME_COUNT);
+  const Species &sp = SPECIES[be.species];
+  // stage 1 is easy, stage 50 is tougher than the gold ring league
+  int n = storyEnemies(s);
+  float m = n == 1 ? 0.75f + 0.03f * s : n == 2 ? 0.95f + 0.02f * (s - 8) : 0.86f + 0.0135f * (s - 20);
+  if (s % 10 == 9) m = 0.87f + 0.0046f * s;  // the chapter boss: big, but no team
+  be.hp = (uint8_t)(sp.hp * m > 255 ? 255 : sp.hp * m);
+  be.atk = (uint8_t)(sp.atk * m);
+  be.def = (uint8_t)(sp.def * m);
+  be.spd = (uint8_t)(sp.spd * m);
+  be.sizeMm = (uint8_t)(sp.mmMin + (sp.mmMax - sp.mmMin) * (0.3f + 0.014f * s));
+  bool boss = s % 10 == 9;
+  if (boss) be.sizeMm = (uint8_t)(sp.mmMax * 5 / 4 > 255 ? 255 : sp.mmMax * 5 / 4);
+  Fighter f = fighterFromBeetle(be, -1, (uint8_t)((s * 3 + idx) % EL_BASIC));
+  if (boss) {
+    if (team < 1) team = 1;
+    f.maxHp = f.hp = (int16_t)(be.hp * (0.5f + 0.95f * team));
+  }
+  return f;
+}
+
 void battleStart(Battle &b, uint32_t seed) {
   b.act[0] = b.act[1] = 0;
   b.rng = seed ? seed : 1;
@@ -243,6 +268,29 @@ static void doAction(Battle &b, int side, Symbol s) {
       }
       break;
     }
+    case S_ST0: case S_ST1: case S_ST2: case S_ST3: case S_ST4:
+    case S_ST5: case S_ST6: case S_ST7: case S_ST8: case S_ST9: {
+      const StorySkill &k = STORY_SKILL[s - S_ST0];
+      int p = k.power;
+      switch (k.fx) {
+        case SFX_SHELL: hit(b, side, s, p, false); a.defMult *= 0.85f; break;
+        case SFX_BLEED: hit(b, side, s, p, false); if (alive(d)) d.bleed = 3; break;
+        case SFX_STUN: hit(b, side, s, p, false); if (alive(d)) d.stun = 1; break;
+        case SFX_DRAIN: {
+          int before = d.hp;
+          hit(b, side, s, p, false);
+          int heal = (before - d.hp) / 2;
+          a.hp = a.hp + heal > a.maxHp ? a.maxHp : a.hp + heal;
+          break;
+        }
+        case SFX_PIERCE: hit(b, side, s, p, true); break;
+        case SFX_DOUBLE: hit(b, side, s, p, false); hit(b, side, s, p, false); break;
+        case SFX_TOSS: hit(b, side, s, p, false); if (alive(d)) d.defMult *= 0.7f; break;
+        case SFX_KING: hit(b, side, s, p, true); if (alive(d)) d.stun = 1; break;
+        default: hit(b, side, s, p, false); break;  // FIRST, HEAVY: the order is set in battleRound
+      }
+      break;
+    }
     case S_GUARD:
     case S_MISS:
     default:
@@ -273,10 +321,13 @@ void battleRound(Battle &b, Symbol p0, Symbol p1, uint8_t pw0, uint8_t pw1) {
   f0.guard = (p0 == S_GUARD);
   f1.guard = (p1 == S_GUARD);
   // Speed decides who acts first; Hercules' heavy throw always goes last.
-  bool heavy0 = p0 == S_SPECIAL && SPECIES[f0.species].fx == FX_HEAVY;
-  bool heavy1 = p1 == S_SPECIAL && SPECIES[f1.species].fx == FX_HEAVY;
+  // QUICK JAB always goes first, METEOR DROP always last.
+  bool heavy0 = (p0 == S_SPECIAL && SPECIES[f0.species].fx == FX_HEAVY) || p0 == S_ST7;
+  bool heavy1 = (p1 == S_SPECIAL && SPECIES[f1.species].fx == FX_HEAVY) || p1 == S_ST7;
+  bool quick0 = p0 == S_ST0, quick1 = p1 == S_ST0;
   int first;
-  if (heavy0 != heavy1) first = heavy0 ? 1 : 0;
+  if (quick0 != quick1) first = quick0 ? 0 : 1;
+  else if (heavy0 != heavy1) first = heavy0 ? 1 : 0;
   else if (f0.spd != f1.spd) first = f0.spd > f1.spd ? 0 : 1;
   else first = battleRand(b) & 1;
   Symbol picks[2] = {p0, p1};

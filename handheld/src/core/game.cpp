@@ -23,6 +23,8 @@ const char *const DISASTER_NAME[DZ_COUNT] = {"", "FLOOD!", "HEAT WAVE!", "ANTS!"
 
 const SkillDef SKILLS[SK_COUNT] = {
     {1, S_TACKLE}, {1, S_GUARD}, {2, S_GRAB}, {2, S_ELEM1}, {3, S_SPECIAL}, {4, S_ELEM2}, {4, S_CRIT},
+    {2, S_ST0},    {2, S_ST1},   {3, S_ST2},  {3, S_ST3},   {3, S_ST4},     {4, S_ST5},   {4, S_ST6},
+    {4, S_ST7},    {5, S_ST8},   {5, S_ST9},
 };
 
 // Card-sized names (at most 7 letters) for the element skills.
@@ -30,6 +32,8 @@ static const char *const EL_SHORT1[EL_COUNT] = {"ROCK", "AQUA", "GUST", "EMBER",
 static const char *const EL_SHORT2[EL_COUNT] = {"QUAKE", "TIDAL", "TORNADO", "INFERNO", "BOLT", "HOLY", "NIGHT", "PRISM"};
 
 const char *skillName(uint8_t species, uint8_t el, uint8_t id, bool shortName) {
+  if (id >= SK_ST0 && id < SK_COUNT)
+    return shortName ? STORY_SKILL[id - SK_ST0].shortName : STORY_SKILL[id - SK_ST0].name;
   bool rhino = SPECIES[species % SPECIES_COUNT].horn;
   el %= EL_COUNT;
   switch (id) {
@@ -53,7 +57,7 @@ void slotNew(World &w, int i, uint32_t rnd) {
 const uint16_t SKILL_PRICE[SK_COUNT] = {0, 0, 0, 0, 120, 200, 300};
 
 bool buySkill(World &w, uint8_t id) {
-  if (id >= SK_COUNT || skillOwned(w, id) || w.coins < SKILL_PRICE[id]) return false;
+  if (id >= SK_ST0 || skillOwned(w, id) || w.coins < SKILL_PRICE[id]) return false;  // story skills are won
   w.coins -= SKILL_PRICE[id];
   w.skillsOwned |= (uint8_t)(1 << id);
   return true;
@@ -79,12 +83,18 @@ int fightCoins(bool won, bool dungeon, bool linked, bool practice, float ratio) 
 static void ownEquipped(World &w) {
   w.skillsOwned |= SKILLS_FREE;
   for (int i = 0; i < SLOTS; i++)
-    for (int k = 0; k < 4; k++) w.skillsOwned |= (uint8_t)(1 << (w.ext2[i].equip[k] % SK_COUNT));
+    for (int k = 0; k < 4; k++)
+      if (w.ext2[i].equip[k] < SK_ST0) w.skillsOwned |= (uint8_t)(1 << w.ext2[i].equip[k]);
 }
 
 bool worldLoad(World &w, uint32_t n) {
   bool ok = false;
   if (w.magic == SAVE_MAGIC && n == sizeof(World)) return true;
+  if (w.magic == SAVE_MAGIC_V7 && n == offsetof(World, storyOwned)) {
+    memset((uint8_t *)&w + n, 0, sizeof(World) - n);
+    w.magic = SAVE_MAGIC;
+    return true;
+  }
   if (w.magic == SAVE_MAGIC_V6 && n == offsetof(World, coins)) {
     memset((uint8_t *)&w + n, 0, sizeof(World) - n);
     w.magic = SAVE_MAGIC;
@@ -231,6 +241,89 @@ Loot dungeonLoot(World &w, uint32_t rnd) {
     w.pity++;
   }
   return l;
+}
+
+// ---------------------------------------------------------------- story
+const char *const CHAPTER_NAME[5] = {"MOSSY WOOD", "RIVER BANK", "FIRE HILL", "SKY TREE", "KING'S LOG"};
+const char *const RANK_NAME[RANKS] = {"ROOKIE", "BRONZE", "SILVER", "GOLD", "PLATINUM", "DIAMOND", "MASTER", "LEGEND"};
+const uint16_t RANK_PTS[RANKS] = {0, 30, 80, 160, 280, 450, 700, 1000};
+const uint16_t RANK_COLOR[RANKS] = {0x9CF3, 0xCC27, 0xC618, 0xFEA0, 0x9F5F, 0x5E7F, 0xF81F, 0xFD20};
+
+int storyEnemies(int s) {
+  if (storyBoss(s)) return 1;
+  return s < 8 ? 1 : s < 20 ? 2 : 3;
+}
+
+void storyDrops(int s, uint8_t kind[3]) {
+  static const uint8_t A[5] = {IT_FOOD, IT_WATER, IT_VITA, IT_TIME, IT_FOOD};
+  static const uint8_t B[5] = {IT_WATER, IT_TIME, IT_FOOD, IT_VITA, IT_SKIN};
+  kind[0] = A[s % 5];
+  kind[1] = B[(s / 2 + s) % 5];
+  if (kind[1] == kind[0]) kind[1] = (uint8_t)((kind[0] + 2) % IT_COUNT);
+  kind[2] = (uint8_t)(LOOT_SKILL + s / 5);  // five stages share one skill
+}
+
+int storyRate(const World &w, int s, int k) {
+  if (s < 0 || s >= STORY_STAGES) return 0;
+  uint8_t kind[3];
+  storyDrops(s, kind);
+  int clears = w.storyClears[s];
+  bool got = (w.storyGot[s] >> k) & 1;
+  if (k == 2) {
+    uint8_t sk = (uint8_t)(SK_ST0 + kind[2] - LOOT_SKILL);
+    if (skillOwned(w, sk)) return 0;          // nothing left to find here
+    if (clears >= 2) return 100;              // the third clear always gives it
+    return 6 + clears * 10;                   // skills drop rarely
+  }
+  int base = k == 0 ? 60 : 35;                // ordinary items drop a lot
+  if (!got) base += clears * 15;              // not found yet: easier each time
+  return base > 100 ? 100 : base;
+}
+
+int storyCoins(int s) { return 12 + 2 * s; }
+
+Loot storyLoot(World &w, int s, uint32_t rnd) {
+  Loot l;
+  memset(&l, 0, sizeof(l));
+  if (s < 0 || s >= STORY_STAGES) return l;
+  uint32_t r = rnd ? rnd : 1;
+  auto roll = [&]() {
+    r ^= r << 13;
+    r ^= r >> 17;
+    r ^= r << 5;
+    return (int)(r % 100);
+  };
+  uint8_t kind[3];
+  storyDrops(s, kind);
+  int qty = s >= 25 ? 2 : 1;  // later stages give double
+  for (int k = 0; k < 3; k++) {
+    int rate = storyRate(w, s, k);
+    if (roll() >= rate) continue;
+    if (k < 2) {
+      for (int q = 0; q < qty; q++)
+        if (w.items[kind[k]] < ITEM_MAX) w.items[kind[k]]++;
+      lootAdd(l, kind[k], (uint8_t)k);
+    } else {
+      w.storyOwned |= (uint16_t)(1 << (kind[2] - LOOT_SKILL));
+      lootAdd(l, kind[2], 3);
+    }
+    w.storyGot[s] |= (uint8_t)(1 << k);
+  }
+  if (w.storyClears[s] < 255) w.storyClears[s]++;
+  if (w.storyDone == s && w.storyDone < STORY_STAGES) w.storyDone++;
+  return l;
+}
+
+int rankOf(const World &w) {
+  int r = 0;
+  while (r + 1 < RANKS && w.rankPts >= RANK_PTS[r + 1]) r++;
+  return r;
+}
+
+bool addRankPts(World &w, int n) {
+  int before = rankOf(w);
+  w.rankPts += n > 0 ? n : 0;
+  return rankOf(w) > before;
 }
 
 bool fixDisaster(World &w, int i) {
@@ -439,7 +532,7 @@ float careQuality(const Beetle &b) { return b.careN > 0 ? b.careSum / b.careN : 
 int readyAdults(const World &w, uint8_t out[SLOTS]) {
   int n = 0;
   for (int i = 0; i < SLOTS; i++)
-    if (w.slot[i].stage == ADULT && w.slot[i].injury < 80 && !zipped(w, i)) out[n++] = i;
+    if (w.slot[i].stage == ADULT && w.slot[i].injury < 100 && !zipped(w, i)) out[n++] = i;  // hurt ones may go, at a risk
   return n;
 }
 

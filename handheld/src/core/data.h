@@ -84,7 +84,19 @@ struct LarvaInfo {
 extern const LarvaInfo GRUB[SPECIES_COUNT];
 
 // ELEM1 / ELEM2: the beetle's element skills (basic / ultimate)
-enum Symbol : uint8_t { S_TACKLE, S_GRAB, S_SPECIAL, S_GUARD, S_CRIT, S_MISS, S_ELEM1, S_ELEM2, S_COUNT };
+enum Symbol : uint8_t { S_TACKLE, S_GRAB, S_SPECIAL, S_GUARD, S_CRIT, S_MISS, S_ELEM1, S_ELEM2,
+                        S_ST0, S_ST1, S_ST2, S_ST3, S_ST4, S_ST5, S_ST6, S_ST7, S_ST8, S_ST9, S_COUNT };
+// Strong skills found only in story mode, one for every five stages.
+enum StoryFx : uint8_t { SFX_FIRST, SFX_SHELL, SFX_BLEED, SFX_STUN, SFX_DRAIN, SFX_PIERCE, SFX_DOUBLE, SFX_HEAVY,
+                         SFX_TOSS, SFX_KING };
+struct StorySkill {
+  const char *name, *shortName;
+  uint8_t tier, power;
+  StoryFx fx;
+  const char *help;
+};
+constexpr int STORY_SKILLS = 10;
+extern const StorySkill STORY_SKILL[STORY_SKILLS];
 extern const char *const SYMBOL_NAME[S_COUNT];
 extern const uint8_t SYMBOL_POWER[S_COUNT];
 extern const uint16_t SYMBOL_COLOR[S_COUNT];
