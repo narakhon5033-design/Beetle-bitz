@@ -62,6 +62,12 @@ class App {
   float reelPos = 0;
   bool spinning = false, havePick[2] = {false, false};
   Symbol pick[2];
+  // shake-to-charge before each spin
+  bool charge = false;
+  uint32_t chargeAt = 0;
+  uint16_t shakeBase = 0;
+  uint8_t taps = 0;
+  uint8_t power[2] = {0, 0};
   uint8_t evShown = 0;
   uint32_t evAt = 0;
   uint32_t battleSeed = 0;
@@ -76,8 +82,15 @@ class App {
   bool gotHello = false;
   uint16_t lastPickRound = 0;
   Symbol lastPickSym = S_MISS;
+  uint8_t lastPickPow = 0;
 
   Beetle &cur() { return w.slot[w.active]; }
+
+ public:
+  // true while a hit is being animated (used by the desktop demo recorder)
+  bool showingHit() const { return scene == SC_BATTLE && evShown > 0 && evShown <= bt.evN; }
+
+ private:
   void go(Scene s);
   void say(const char *a, const char *b = "", uint32_t dur = 1500);
   void simNow();

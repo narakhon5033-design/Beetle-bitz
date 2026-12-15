@@ -146,7 +146,7 @@ void Px::stroke(float x0, float y0, float x1, float y1, float r, uint16_t c) {
 }
 
 void Px::outline(uint16_t c) {
-  static uint8_t mark[100 * 64];
+  static uint8_t mark[128 * 72];
   int n = w * h;
   if (n > (int)sizeof(mark)) return;
   for (int y = 0; y < h; y++)

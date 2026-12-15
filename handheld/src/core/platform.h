@@ -26,6 +26,9 @@ class Platform {
   virtual void linkEnd() = 0;
   virtual int linkRead(uint8_t *buf, int max) = 0;
   virtual void linkWrite(const uint8_t *buf, int n) = 0;
+  // Running count of pulses from the shake (vibration) switch. Devices
+  // without one return 0, and the A button charges power instead.
+  virtual uint16_t shakeCount() { return 0; }
 };
 
 }  // namespace bb

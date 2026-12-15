@@ -42,6 +42,7 @@ struct Battle {
   HitEvent ev[8];
   uint8_t evN;
   int8_t winner;    // -1 ongoing, 0 or 1
+  uint8_t pw[2];    // shake power this round, 0..100 (+0..30% damage)
 };
 
 Fighter fighterFromBeetle(const Beetle &b, int8_t slot);
@@ -54,8 +55,11 @@ void battleStart(Battle &b, uint32_t seed);
 void makeReel(const Fighter &f, Symbol out[REEL]);
 // Reel speed in cells per second: faster beetles get a slower, easier reel.
 float reelSpeed(const Fighter &f);
-// Runs one round with both sides' picks. Fills b.ev and may set b.winner.
-void battleRound(Battle &b, Symbol pick0, Symbol pick1);
+// Most extra damage a full shake-charge gives (0.30 = +30%).
+constexpr float SHAKE_BONUS = 0.30f;
+// Runs one round with both sides' picks and shake power (0..100).
+// Fills b.ev and may set b.winner.
+void battleRound(Battle &b, Symbol pick0, Symbol pick1, uint8_t power0 = 0, uint8_t power1 = 0);
 uint32_t battleRand(Battle &b);
 
 }  // namespace bb

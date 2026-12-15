@@ -39,6 +39,9 @@ struct Pipe {
 };
 
 struct HostPlatform : Platform {
+  uint16_t shakes = 0;
+  uint16_t shakeCount() override { return shakes; }
+
   uint32_t t = makeTime(2026, 12, 15, 20, 0);
   uint32_t seed;
   Pipe *out = nullptr, *in = nullptr;
@@ -341,8 +344,16 @@ static void screenshots() {
   press(a, p, ms, BTN_B);
   shot(a, "11_arena");
   press(a, p, ms, BTN_B);
-  for (int i = 0; i < 10; i++) press(a, p, ms, 0);
+  for (int i = 0; i < 10; i++) {
+    p.shakes += 2;  // somebody shaking the device
+    press(a, p, ms, 0);
+  }
+  shot(a, "12_arena_charge");
+  for (int i = 0; i < 20; i++) press(a, p, ms, 0);  // charge time runs out
   shot(a, "12_arena_reel");
+  press(a, p, ms, BTN_B, 1);
+  press(a, p, ms, 0, 40);  // first hit, mid-move
+  shot(a, "12_arena_hit");
   // play the fight out
   int guard = 0;
   while (a.scene == SC_BATTLE && guard++ < 6000) press(a, p, ms, guard % 25 == 0 ? BTN_B : 0, 1);
@@ -379,7 +390,50 @@ static void screenshots() {
   g.savePPM(outDir + "00_species.ppm");
 }
 
+// Records the hit animations of arena fights as numbered frames (for a GIF).
+static void recordFights(const char *dir) {
+  static const uint8_t teams[2][3] = {{0, 1, 3}, {5, 2, 8}};
+  int n = 0;
+  static HostGfx g;
+  for (auto &tm : teams) {
+    uint32_t t = makeTime(2026, 12, 15, 20, 49);
+    World w;
+    threeAdults(w, t, tm[0], tm[1], tm[2]);
+    w.league = 2;
+    HostPlatform p(5 + n);
+    p.t = t;
+    App a(w, p);
+    uint32_t ms = 1000;
+    a.begin(ms);
+    press(a, p, ms, BTN_A);
+    for (int i = 0; i < M_ARENA; i++) press(a, p, ms, BTN_A);
+    press(a, p, ms, BTN_B);
+    press(a, p, ms, BTN_B);
+    int hits = 0, guard = 0;
+    bool was = false;
+    while (a.scene == SC_BATTLE && hits < 7 && guard++ < 20000) {
+      ms += 33;
+      p.shakes += (guard % 3 == 0);
+      a.update(ms, guard % 30 == 0 ? BTN_B : 0);
+      bool now = a.showingHit();
+      if (now && !was) hits++;
+      if (now && guard % 2 == 0) {
+        a.draw(g);
+        char name[256];
+        snprintf(name, sizeof(name), "%s/f%04d.ppm", dir, n++);
+        g.savePPM(name);
+      }
+      was = now;
+    }
+  }
+  printf("recorded %d frames\n", n);
+}
+
 int main(int argc, char **argv) {
+  if (argc > 2 && std::string(argv[1]) == "--record") {
+    recordFights(argv[2]);
+    return 0;
+  }
   if (argc > 1) outDir = std::string(argv[1]) + "/";
   testRaising();
   testTraining();

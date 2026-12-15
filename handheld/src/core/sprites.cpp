@@ -20,12 +20,12 @@ void beetleSprite(Px &p, uint8_t species, bool pupa, SpriteState st, int legPhas
 static uint16_t sideBuf[SIDE_W * SIDE_H];
 
 
-// Side views, facing right, feet at y ~ 45. Each species is drawn from its
+// Side views, facing right, feet at y ~ 66. Each species is drawn from its
 // real profile: the shape of the horns or jaws is what makes it recognisable.
 void sideSprite(Px &p, uint8_t species, SpriteState st, int legPhase, float k) {
   p.clear();
-  p.xform(28, 45, k);
-  Model3D m(p, VIEW_SIDE, 40, 39);
+  p.xform(28, 66, k);
+  Model3D m(p, VIEW_SIDE, 40, 60);
   buildModel(m, species, false, st == SPR_DEAD, legPhase);
   m.render();
   p.outline(st == SPR_DEAD ? rgb565(0x18, 0x18, 0x18) : rgb565(0x0d, 0x08, 0x06));
@@ -86,6 +86,56 @@ void drawSide(Gfx &g, uint8_t species, uint8_t mm, int tipX, int footY, int scal
     for (int x = x0; x <= x1; x++) {
       uint16_t c = p.get(x, y);
       if (c != Px::CLEAR) g.fillRect(left + (x1 - x) * scale, top + y * scale, scale, scale, c);
+    }
+}
+
+void drawSidePose(Gfx &g, uint8_t species, uint8_t mm, int tipX, int footY, float zoom, int frame, bool faceLeft,
+                  float tilt, int lift, bool dead) {
+  Px p(SIDE_W, SIDE_H, sideBuf);
+  sideSprite(p, species, dead ? SPR_DEAD : SPR_OK, frame, sideScale(species, mm) * zoom);
+  int x0, y0, x1, y1;
+  if (!p.bbox(x0, y0, x1, y1)) return;
+  // screen position of sprite pixel (x, y) before tilting
+  int len = x1 - x0 + 1;
+  int top = footY - (y1 + 1) - lift;
+  int left = faceLeft ? tipX : tipX - len;
+  // pivot: the back foot
+  float px = faceLeft ? (float)(left + len) : (float)left, py = (float)(footY - lift);
+  float ca = cosf(tilt), sa = sinf(tilt);
+  if (faceLeft) sa = -sa;  // nose up means turning the other way when mirrored
+  if (tilt > -0.01f && tilt < 0.01f) {
+    for (int y = y0; y <= y1; y++)
+      for (int x = x0; x <= x1; x++) {
+        uint16_t c = p.get(x, y);
+        if (c == Px::CLEAR) continue;
+        int sx = faceLeft ? left + (x1 - x) : left + (x - x0);
+        g.fillRect(sx, top + y, 1, 1, c);
+      }
+    return;
+  }
+  // inverse mapping over the rotated box so the tilted sprite has no holes
+  // rotated corners of the sprite box give the area to fill
+  float bx0 = 1e9f, by0 = 1e9f, bx1 = -1e9f, by1 = -1e9f;
+  float cxs[2] = {(float)left - px, (float)(left + len) - px};
+  float cys[2] = {(float)(top + y0) - py, (float)(top + y1 + 1) - py};
+  for (float ux : cxs)
+    for (float uy : cys) {
+      float dx = ux * ca + uy * sa, dy = -ux * sa + uy * ca;
+      if (dx < bx0) bx0 = dx;
+      if (dx > bx1) bx1 = dx;
+      if (dy < by0) by0 = dy;
+      if (dy > by1) by1 = dy;
+    }
+  for (int dy = (int)by0 - 1; dy <= (int)by1 + 1; dy++)
+    for (int dx = (int)bx0 - 1; dx <= (int)bx1 + 1; dx++) {
+      float ux = dx * ca - dy * sa;  // rotate back by -tilt
+      float uy = dx * sa + dy * ca;
+      float qx = px + ux, qy = py + uy;
+      int sxp = (int)floorf(qx - left + 0.5f), syp = (int)floorf(qy - top + 0.5f);
+      int x = faceLeft ? x1 - sxp : x0 + sxp;
+      if (x < x0 || x > x1 || syp < y0 || syp > y1) continue;
+      uint16_t c = p.get(x, syp);
+      if (c != Px::CLEAR) g.fillRect((int)px + dx, (int)py + dy, 1, 1, c);
     }
 }
 

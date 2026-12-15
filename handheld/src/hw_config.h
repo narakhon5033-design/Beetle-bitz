@@ -16,6 +16,12 @@
 #define PIN_BTN_B 4
 #define PIN_BTN_C 5
 
+// Shake (vibration) switch, e.g. SW-18010P, between this pin and GND.
+// It closes for a moment on every shake; each pulse charges battle power.
+// GPIO 9 is also the SuperMini's BOOT button: pressing BOOT counts as a shake,
+// which is harmless.
+#define PIN_SHAKE 9
+
 // Battery voltage through a 100k/100k divider
 #define PIN_BAT_ADC 0
 

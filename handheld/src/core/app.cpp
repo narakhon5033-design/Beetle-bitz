@@ -15,6 +15,11 @@ static const char *const LEAGUE_NAME[5] = {"VILLAGE", "MARKET", "JUNGLE", "NORTH
 // ---- link packets: [0xB7, type, round, len, data..., checksum] ----
 enum : uint8_t { PK_HELLO = 1, PK_PICK = 2 };
 constexpr uint8_t PK_START = 0xB7;
+// shake-to-charge: 3 s window, each switch pulse or A tap adds power (max 100)
+constexpr uint32_t CHARGE_MS = 3000;
+constexpr int SHAKE_PER_PULSE = 3;
+constexpr int TAP_POWER = 7;
+constexpr uint32_t EVENT_MS = 900;
 
 // ---------------------------------------------------------------- dates
 static int64_t daysFromCivil(int y, int m, int d) {
@@ -409,7 +414,13 @@ void App::startBattle(bool isLink, bool isHost, uint32_t seed, const FighterWire
 void App::nextBattleRound() {
   makeReel(bt.t[mySide][bt.act[mySide]], reel);
   reelPos = (float)(p.random32() % REEL);
-  spinning = true;
+  // first a few seconds of shaking to charge power, then the reel spins
+  charge = true;
+  chargeAt = ms;
+  shakeBase = p.shakeCount();
+  taps = 0;
+  power[0] = power[1] = 0;
+  spinning = false;
   havePick[0] = havePick[1] = false;
   bt.evN = 0;
   evShown = 0;
@@ -419,6 +430,19 @@ void App::updateBattle(uint8_t pressed) {
   if (linked) linkPoll();
   if (scene != SC_BATTLE) return;
   const Fighter &me = bt.t[mySide][bt.act[mySide]];
+  if (charge) {
+    if ((pressed & BTN_A) && taps < 255) taps++;
+    int v = (uint16_t)(p.shakeCount() - shakeBase) * SHAKE_PER_PULSE + taps * TAP_POWER;
+    uint8_t before = power[mySide];
+    power[mySide] = v > 100 ? 100 : (uint8_t)v;
+    if (power[mySide] / 25 != before / 25) p.beep(600 + power[mySide] * 8, 25);
+    // B skips ahead; otherwise the charge ends on its own
+    if ((pressed & BTN_B) || ms - chargeAt >= CHARGE_MS) {
+      charge = false;
+      spinning = true;
+    }
+    return;
+  }
   if (spinning) {
     reelPos += reelSpeed(me) / 30.0f;
     if (reelPos >= REEL) reelPos -= REEL;
@@ -434,25 +458,29 @@ void App::updateBattle(uint8_t pressed) {
         makeReel(bt.t[1 - mySide][bt.act[1 - mySide]], cr);
         pick[1 - mySide] = cr[p.random32() % REEL];
         havePick[1 - mySide] = true;
+        // CPU handlers shake harder in higher leagues
+        int cap = 30 + league * 15;
+        power[1 - mySide] = (uint8_t)(p.random32() % (cap > 100 ? 101 : cap + 1));
       } else {
         lastPickRound = bt.round + 1;
         lastPickSym = s;
-        uint8_t d = s;
-        linkSend(PK_PICK, (uint8_t)lastPickRound, &d, 1);
+        lastPickPow = power[mySide];
+        uint8_t d[2] = {(uint8_t)s, lastPickPow};
+        linkSend(PK_PICK, (uint8_t)lastPickRound, d, 2);
       }
     }
     return;
   }
   if (havePick[0] && havePick[1] && bt.evN == 0 && evShown == 0) {
-    battleRound(bt, pick[0], pick[1]);
+    battleRound(bt, pick[0], pick[1], power[0], power[1]);
     evAt = ms;
     if (bt.evN == 0) evShown = 1;  // nothing happened (both guarded)
   }
   if (!(havePick[0] && havePick[1])) {
     // waiting for the other device: resend our pick now and then
     if (linked && ms - lastTx > 250) {
-      uint8_t d = lastPickSym;
-      linkSend(PK_PICK, (uint8_t)lastPickRound, &d, 1);
+      uint8_t d[2] = {(uint8_t)lastPickSym, lastPickPow};
+      linkSend(PK_PICK, (uint8_t)lastPickRound, d, 2);
     }
     if (linked && ms - lastRx > 15000) {
       resultText = 3;
@@ -462,7 +490,7 @@ void App::updateBattle(uint8_t pressed) {
     return;
   }
   // step through hit events
-  if (ms - evAt > 900) {
+  if (ms - evAt > EVENT_MS) {
     evAt = ms;
     if (evShown < bt.evN) {
       const HitEvent &e = bt.ev[evShown];
@@ -577,15 +605,16 @@ void App::onPacket(uint8_t type, uint8_t round, const uint8_t *data, uint8_t n) 
     } else if (scene == SC_BATTLE && !host && bt.round == 0) {
       sendHello();  // host missed our hello, say it again
     }
-  } else if (type == PK_PICK && n == 1 && scene == SC_BATTLE) {
+  } else if (type == PK_PICK && n == 2 && scene == SC_BATTLE) {
     uint8_t want = (uint8_t)(bt.round + 1);
     if (round == want && !havePick[1 - mySide] && data[0] < S_COUNT) {
       pick[1 - mySide] = (Symbol)data[0];
+      power[1 - mySide] = data[1] > 100 ? 100 : data[1];
       havePick[1 - mySide] = true;
     } else if (round == (uint8_t)lastPickRound && lastPickRound > 0) {
       // the other side may still be waiting for our pick for this round
-      uint8_t d = lastPickSym;
-      linkSend(PK_PICK, (uint8_t)lastPickRound, &d, 1);
+      uint8_t d[2] = {(uint8_t)lastPickSym, lastPickPow};
+      linkSend(PK_PICK, (uint8_t)lastPickRound, d, 2);
     }
   }
 }
@@ -898,56 +927,206 @@ void App::drawTrain(Gfx &g) {
   else g.text(CENTER, 132, "PRESS B", C_DIM, 1, MIDDLE);
 }
 
+// How each species fights, from descriptions of real contests:
+// Japanese rhino slides its forked horn under the rival and prises it up;
+// Thai kwang locks horns and shoves the rival back along the log (as in
+// northern Thai beetle matches); Hercules, Neptune and Caucasus clamp the rival
+// between their horns, lift it high and slam it down; stag beetles rear up on
+// their back legs, grip with the jaws and toss the rival over.
+enum FightStyle : uint8_t { FS_PRY, FS_SHOVE, FS_CLAMP, FS_TOSS };
+static const FightStyle STYLE[SPECIES_COUNT] = {FS_PRY,  FS_SHOVE, FS_CLAMP, FS_CLAMP, FS_CLAMP,
+                                                FS_TOSS, FS_TOSS,  FS_TOSS,  FS_TOSS};
+struct Pose {
+  float dx = 0;    // towards the rival (attacker) or pushed back (defender)
+  float tilt = 0;  // radians, nose up
+  float lift = 0;  // pixels off the log
+};
+
+static float ease(float t) { return t <= 0 ? 0 : (t >= 1 ? 1 : t * t * (3 - 2 * t)); }
+static float seg(float t, float a, float b) { return ease((t - a) / (b - a)); }
+
+// Poses of attacker and defender at time t (0..1) of one hit.
+static void fightPose(FightStyle st, bool landed, float t, Pose &a, Pose &d, bool &impact) {
+  impact = false;
+  if (!landed) {  // guard or miss: a short lunge and back
+    float k = t < 0.4f ? seg(t, 0, 0.4f) : 1 - seg(t, 0.4f, 0.8f);
+    a.dx = 5 * k;
+    return;
+  }
+  float back = 1 - seg(t, 0.75f, 1.0f);  // everything settles at the end
+  switch (st) {
+    case FS_PRY: {
+      float in = seg(t, 0, 0.3f), up = seg(t, 0.3f, 0.6f);
+      a.dx = 6 * in * back;
+      a.tilt = (-0.12f * in + 0.34f * up) * back;
+      d.tilt = 0.45f * up * back;
+      d.lift = 8 * up * back;
+      impact = t > 0.28f && t < 0.45f;
+      break;
+    }
+    case FS_SHOVE: {
+      float in = seg(t, 0, 0.2f), push = seg(t, 0.2f, 0.6f);
+      a.dx = (4 * in + 14 * push) * back;
+      d.dx = 14 * push * back;
+      d.tilt = 0.08f * push * back;
+      impact = t > 0.18f && t < 0.6f;
+      break;
+    }
+    case FS_CLAMP: {
+      float in = seg(t, 0, 0.25f), up = seg(t, 0.25f, 0.5f), slam = seg(t, 0.5f, 0.6f);
+      a.dx = 8 * in * back;
+      a.tilt = 0.3f * up * (1 - slam) * back - 0.08f * slam * back;
+      d.lift = 22 * up * (1 - slam);
+      d.tilt = 0.55f * up * (1 - slam);
+      d.dx = 4 * slam * back;
+      impact = (t > 0.22f && t < 0.32f) || (t > 0.58f && t < 0.7f);
+      break;
+    }
+    case FS_TOSS: {
+      float rear = seg(t, 0, 0.25f), grip = seg(t, 0.25f, 0.45f), toss = seg(t, 0.45f, 0.7f);
+      a.dx = 5 * rear * back;
+      a.tilt = 0.35f * rear * back;
+      d.lift = (16 * grip + 6 * toss) * (1 - seg(t, 0.7f, 0.85f));
+      d.tilt = (0.5f * grip + 0.9f * toss) * (1 - seg(t, 0.7f, 0.85f));
+      d.dx = 22 * toss * back;
+      impact = t > 0.25f && t < 0.4f;
+      break;
+    }
+  }
+}
+
+static void drawLog(Gfx &g, int top) {
+  const uint16_t bark = rgb565(0x7a, 0x4a, 0x26), barkHi = rgb565(0x9c, 0x66, 0x38),
+                 barkLo = rgb565(0x55, 0x32, 0x18), ground = rgb565(0x5a, 0x7a, 0x3c);
+  g.fillRect(0, top + 30, SCREEN, SCREEN - top - 30, ground);
+  g.fillRect(0, top, SCREEN, 30, bark);
+  g.fillRect(0, top, SCREEN, 3, barkHi);
+  g.fillRect(0, top + 26, SCREEN, 4, barkLo);
+  // bark grain
+  static const uint8_t gx[] = {8, 40, 72, 100, 131, 160, 190, 222};
+  for (int i = 0; i < 8; i++) {
+    int y = top + 8 + (i * 7) % 15;
+    g.fillRect(gx[i], y, 18 + (i * 5) % 14, 2, barkLo);
+  }
+}
+
+static void starBurst(Gfx &g, int x, int y, int r, uint16_t c) {
+  g.line(x - r, y, x + r, y, 2, c);
+  g.line(x, y - r, x, y + r, 2, c);
+  g.line(x - r * 2 / 3, y - r * 2 / 3, x + r * 2 / 3, y + r * 2 / 3, 1, c);
+  g.line(x - r * 2 / 3, y + r * 2 / 3, x + r * 2 / 3, y - r * 2 / 3, 1, c);
+  g.fillCircle(x, y, r / 3, C_TEXT);
+}
+
 void App::drawBattle(Gfx &g) {
+  const int LOG = 150;       // top of the log = where the feet stand
+  // Both beetles share one zoom, so they keep their real relative size; the
+  // bigger one is drawn about 100 px long.
+  int bigMm = 0;
+  for (int s = 0; s < 2; s++) {
+    const Fighter &ft = bt.t[s][bt.act[s]];
+    int mm = ft.sizeMm ? ft.sizeMm : (SPECIES[ft.species].mmMin + SPECIES[ft.species].mmMax) / 2;
+    if (mm > bigMm) bigMm = mm;
+  }
+  float ZOOM = 100.0f / (bigMm * 62.0f / 172.0f);
+  if (ZOOM > 2.2f) ZOOM = 2.2f;
   frame(g, C_LEAF);
-  g.fillEllipse(CENTER, CENTER, 112, 64, C_LEAF2);  // ring
+  // leafy background
+  static const int16_t bush[][3] = {{30, 110, 22}, {70, 100, 18}, {120, 96, 24}, {170, 102, 20}, {212, 112, 22}};
+  for (auto &b : bush) g.fillCircle(b[0], b[1], b[2], C_LEAF2);
+  drawLog(g, LOG);
+
   int opp = 1 - mySide;
   const Fighter &me = bt.t[mySide][bt.act[mySide]];
   const Fighter &en = bt.t[opp][bt.act[opp]];
-  // who is being hit right now?
-  int shakeMe = 0, shakeEn = 0;
-  if (evShown > 0 && evShown <= bt.evN && ms - evAt < 300) {
-    const HitEvent &e = bt.ev[evShown - 1];
-    if (e.dmg > 0) {
-      if (e.side == mySide) shakeEn = ((ms / 50) & 1) ? 3 : -3;
-      else shakeMe = ((ms / 50) & 1) ? 3 : -3;
-    }
+  Pose pm, pe;
+  bool impact = false;
+  const HitEvent *ev = nullptr;
+  float t = 0;
+  if (evShown > 0 && evShown <= bt.evN) {
+    ev = &bt.ev[evShown - 1];
+    t = (float)(ms - evAt) / EVENT_MS;
+    if (t > 1) t = 1;
+    const Fighter &att = bt.t[ev->side][bt.act[ev->side]];
+    bool landed = ev->dmg > 0;
+    if (ev->side == mySide) fightPose(STYLE[att.species], landed, t, pm, pe, impact);
+    else fightPose(STYLE[att.species], landed, t, pe, pm, impact);
   }
   int f = (ms / 400) & 1;
-  if (en.hp > 0 || evShown < bt.evN) drawSpecies(g, en.species, en.sizeMm, CENTER + shakeEn, 46, 2, f, false, true);
-  if (me.hp > 0 || evShown < bt.evN) drawSpecies(g, me.species, me.sizeMm, CENTER + shakeMe, 194, 2, f, false, false);
-  // centre panel: enemy HP, reel / result, my HP
-  g.roundRect(34, 94, 172, 52, 10, C_PANEL);
-  auto hpBar = [&](const Fighter &ft, int y, int side) {
-    g.bar(70, y, 124, 5, (float)(ft.hp < 0 ? 0 : ft.hp) / ft.maxHp, ft.hp * 3 < ft.maxHp ? C_RED : C_GREEN,
-          C_BG);
-    for (int i = 0; i < TEAM; i++) {
-      bool alive = bt.t[side][i].hp > 0;
-      g.fillCircle(46 + i * 8, y + 2, 3, alive ? EL_COLOR[SPECIES[bt.t[side][i].species].el] : C_BG);
-    }
+  bool meCharging = charge;
+  if (meCharging) {  // glow grows with the charged power
+    int r = 10 + power[mySide] / 3;
+    g.fillCircle(CENTER - 40, LOG - 14, r, mix565(C_LEAF, C_GOLD, 0.35f + power[mySide] / 250.0f));
+  }
+  // my beetle on the left facing right, rival on the right facing left;
+  // horn tips overlap a little so they look locked together
+  int shake = impact ? (((ms / 40) & 1) ? 2 : -2) : 0;
+  bool meAtt = ev && ev->side == mySide;
+  // attacker moves towards the rival, defender is pushed away from it
+  int meX = CENTER + 4 + (int)(meAtt ? pm.dx : -pm.dx) + (ev && !meAtt ? shake : 0);
+  int enX = CENTER - 4 + (int)(meAtt ? pe.dx : -pe.dx) + (meAtt ? shake : 0);
+  if (en.hp > 0 || (ev && evShown <= bt.evN && t < 1))
+    drawSidePose(g, en.species, en.sizeMm, enX, LOG,
+                 ZOOM, f, true, pe.tilt, (int)pe.lift);
+  if (me.hp > 0 || (ev && evShown <= bt.evN && t < 1))
+    drawSidePose(g, me.species, me.sizeMm, meX, LOG,
+                 ZOOM, f, false, pm.tilt, (int)pm.lift);
+  if (impact) starBurst(g, (meX + enX) / 2, LOG - 22, 9, C_GOLD);
+  if (ev && ev->dmg > 0 && t > 0.3f) {
+    char buf[12];
+    snprintf(buf, sizeof(buf), "-%d%s", ev->dmg, ev->effective ? "!" : "");
+    int x = ev->side == mySide ? CENTER + 50 : CENTER - 50;
+    g.text(x, LOG - 70 - (int)(t * 14), buf, ev->side == mySide ? C_GOLD : C_RED, 2, MIDDLE);
+  }
+
+  // top panel: names, HP, team dots
+  g.roundRect(40, 16, 160, 40, 10, C_PANEL);
+  g.text(48, 21, NAMES[me.nameIdx], C_GOLD, 1, LEFT);
+  g.text(192 - Gfx::textWidth(NAMES[en.nameIdx], 1), 21, NAMES[en.nameIdx], C_RED, 1, LEFT);
+  auto hp = [&](const Fighter &ft, int x) {
+    g.bar(x, 32, 70, 6, (float)(ft.hp < 0 ? 0 : ft.hp) / ft.maxHp, ft.hp * 3 < ft.maxHp ? C_RED : C_GREEN, C_BG);
   };
-  hpBar(en, 99, opp);
-  hpBar(me, 136, mySide);
-  if (spinning) {
+  hp(me, 48);
+  hp(en, 122);
+  for (int i = 0; i < TEAM; i++) {
+    const Fighter &a = bt.t[mySide][i], &b = bt.t[opp][i];
+    g.fillCircle(52 + i * 8, 46, 2, a.hp > 0 ? EL_COLOR[SPECIES[a.species].el] : C_BG);
+    g.fillCircle(188 - i * 8, 46, 2, b.hp > 0 ? EL_COLOR[SPECIES[b.species].el] : C_BG);
+  }
+
+  // bottom panel: charge / reel / move name
+  g.roundRect(34, 186, 172, 32, 10, C_PANEL);
+  if (charge) {
+    bool blink = (ms / 250) & 1;
+    g.text(CENTER, 192, "SHAKE! SHAKE!", blink ? C_GOLD : C_TEXT, 1, MIDDLE);
+    g.bar(58, 205, 124, 6, power[mySide] / 100.0f, C_GOLD, C_BG);
+    char buf[16];
+    snprintf(buf, sizeof(buf), "POWER %d%%", power[mySide]);
+    g.text(CENTER, 66, buf, C_INK, 1, MIDDLE);
+  } else if (spinning) {
     int c = (int)reelPos;
     float fr = reelPos - c;
     for (int k = -1; k <= 1; k++) {
       Symbol s = reel[(c + k + REEL) % REEL];
-      int x = CENTER + (int)((k - fr) * 62);
-      if (x < 50 || x > 190) continue;
+      int x = CENTER + (int)((k - fr) * 70);
+      if (x < 56 || x > 184) continue;
       bool mid = fabsf(k - fr) < 0.5f;
-      g.text(x, mid ? 113 : 117, SYMBOL_NAME[s], mid ? SYMBOL_COLOR[s] : shade(SYMBOL_COLOR[s], 0.45f), mid ? 2 : 1,
+      g.text(x, mid ? 196 : 199, SYMBOL_NAME[s], mid ? SYMBOL_COLOR[s] : shade(SYMBOL_COLOR[s], 0.45f), mid ? 2 : 1,
              MIDDLE);
     }
-    g.fillRect(CENTER - 1, 107, 2, 3, C_TEXT);
+    g.fillRect(CENTER - 1, 189, 2, 3, C_TEXT);
+    if (power[mySide] > 0) {
+      char buf[16];
+      snprintf(buf, sizeof(buf), "POWER +%d%%", (int)(power[mySide] * SHAKE_BONUS + 0.5f));
+      g.text(CENTER, 66, buf, C_INK, 1, MIDDLE);
+    }
   } else if (!(havePick[0] && havePick[1])) {
-    g.text(CENTER, 116, "WAITING...", C_DIM, 1, MIDDLE);
-  } else if (evShown > 0 && evShown <= bt.evN) {
-    const HitEvent &e = bt.ev[evShown - 1];
-    char buf[24];
-    if (e.dmg > 0) snprintf(buf, sizeof(buf), "%s %d%s", SYMBOL_NAME[e.sym], e.dmg, e.effective ? "!" : "");
-    else snprintf(buf, sizeof(buf), "%s", SYMBOL_NAME[e.sym]);
-    g.text(CENTER, 113, buf, e.side == mySide ? C_GOLD : C_RED, 2, MIDDLE);
+    g.text(CENTER, 199, "WAITING...", C_DIM, 1, MIDDLE);
+  } else if (ev) {
+    const Fighter &att = bt.t[ev->side][bt.act[ev->side]];
+    const char *name = ev->sym == S_SPECIAL ? SPECIES[att.species].skill : SYMBOL_NAME[ev->sym];
+    int sc = Gfx::textWidth(name, 2) > 140 ? 1 : 2;
+    g.text(CENTER, sc == 2 ? 196 : 199, name, ev->side == mySide ? C_GOLD : C_RED, sc, MIDDLE);
   }
 }
 

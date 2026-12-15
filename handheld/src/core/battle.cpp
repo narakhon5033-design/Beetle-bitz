@@ -128,6 +128,7 @@ static void hit(Battle &b, int side, Symbol s, int power, bool pierce, float sca
   Fighter &d = cur(b, 1 - side);
   if (!alive(d)) return;
   bool eff;
+  scale *= 1.0f + SHAKE_BONUS * (b.pw[side] > 100 ? 100 : b.pw[side]) / 100.0f;
   int dmg = (int)(calcDamage(b, a, d, power, pierce, eff) * scale + 0.5f);
   if (dmg < 1) dmg = 1;
   d.hp -= dmg;
@@ -216,8 +217,10 @@ static void advance(Battle &b) {
       if (b.act[s] >= TEAM) b.act[s] = TEAM - 1;
 }
 
-void battleRound(Battle &b, Symbol p0, Symbol p1) {
+void battleRound(Battle &b, Symbol p0, Symbol p1, uint8_t pw0, uint8_t pw1) {
   b.evN = 0;
+  b.pw[0] = pw0;
+  b.pw[1] = pw1;
   if (b.winner >= 0) return;
   b.round++;
   Fighter &f0 = cur(b, 0);

@@ -11,7 +11,7 @@ enum SpriteState : uint8_t { SPR_OK, SPR_SICK, SPR_DEAD };
 // Builds a top-down pixel beetle (head up) into px (SPR_W x SPR_H).
 // k scales the beetle around its body centre (1 = record-size Hercules scale).
 void beetleSprite(Px &px, uint8_t species, bool pupa, SpriteState st, int legPhase, float k = 1);
-constexpr int SIDE_W = 100, SIDE_H = 48;
+constexpr int SIDE_W = 128, SIDE_H = 72;
 // Side view (facing right), feet at y ~ 45.
 void sideSprite(Px &px, uint8_t species, SpriteState st, int legPhase, float k = 1);
 // Real-scale drawing: every beetle uses the same pixels-per-mm, so a 172 mm
@@ -19,6 +19,11 @@ void sideSprite(Px &px, uint8_t species, SpriteState st, int legPhase, float k =
 // tipX is where the front tip (horn or jaws) ends; the beetle faces the tip.
 void drawSide(Gfx &g, uint8_t species, uint8_t sizeMm, int tipX, int footY, int scale, int frame, bool faceLeft,
               bool dead = false);
+// Battle pose: side view drawn at `zoom` times its real-scale size, tilted by
+// `tilt` radians around the back foot (positive = nose up, rearing), raised by
+// `lift` pixels. The front tip sits at tipX when not tilted.
+void drawSidePose(Gfx &g, uint8_t species, uint8_t sizeMm, int tipX, int footY, float zoom, int frame, bool faceLeft,
+                  float tilt, int lift, bool dead = false);
 float topScale(uint8_t species, uint8_t sizeMm);
 float sideScale(uint8_t species, uint8_t sizeMm);
 void larvaSprite(Px &px, SpriteState st, bool mold, int wiggle);

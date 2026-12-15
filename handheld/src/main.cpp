@@ -56,7 +56,19 @@ static void onAirRecv(const uint8_t *mac, const uint8_t *data, int len) {
   }
 }
 
+// Shake switch: count its pulses, ignoring contact bounce under 8 ms.
+static volatile uint16_t shakePulses = 0;
+static volatile uint32_t lastShakeUs = 0;
+static void IRAM_ATTR onShake() {
+  uint32_t t = micros();
+  if (t - lastShakeUs > 8000) {
+    shakePulses++;
+    lastShakeUs = t;
+  }
+}
+
 struct DevicePlatform : Platform {
+  uint16_t shakeCount() override { return shakePulses; }
   bool linkOn = false, air = false;
   uint32_t now() override { return (uint32_t)time(nullptr); }
   void setTime(uint32_t t) override {
@@ -183,6 +195,8 @@ void setup() {
   for (int i = 0; i < 3; i++) pinMode(BTN_PINS[i], INPUT_PULLUP);
   pinMode(PIN_TFT_BL, OUTPUT);
   digitalWrite(PIN_TFT_BL, LOW);
+  pinMode(PIN_SHAKE, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(PIN_SHAKE), onShake, FALLING);
   pinMode(PIN_LINK_TIP, INPUT);
   pinMode(PIN_LINK_RING, INPUT);
   analogReadResolution(12);
