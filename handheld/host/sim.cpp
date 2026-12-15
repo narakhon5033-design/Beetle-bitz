@@ -312,6 +312,13 @@ static void screenshots() {
   shot(a, "01_home_adult");
   w.active = 3;
   shot(a, "02_home_larva");
+  {
+    uint8_t keep = w.slot[3].moist;
+    const char* nm[3] = {"02_soil_wet", "02_soil_mid", "02_soil_dry"};
+    const uint8_t mv[3] = {85, 50, 15};
+    for (int i = 0; i < 3; i++) { w.slot[3].moist = mv[i]; shot(a, nm[i]); }
+    w.slot[3].moist = keep;
+  }
   press(a, p, ms, BTN_A);
   press(a, p, ms, BTN_A);
   shot(a, "03_menu");

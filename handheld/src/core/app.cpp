@@ -864,9 +864,15 @@ void App::drawHome(Gfx &g) {
   // Side view into the tank: soil cross-section below, air above.
   bool inSoil = b.stage == LARVA || b.stage == PUPA;
   int soilY = inSoil ? 104 : 172;
+  // Soil colour shows the moisture in three steps: wet = dark, dry = light.
+  static const uint16_t SOIL_COL[3] = {rgb565(0xa8, 0x84, 0x56), rgb565(0x7a, 0x52, 0x2c), rgb565(0x4a, 0x2e, 0x16)};
+  static const uint16_t SOIL_TOP[3] = {rgb565(0xc4, 0xa0, 0x70), rgb565(0x96, 0x6a, 0x3c), rgb565(0x66, 0x44, 0x24)};
+  int wet = 1;
+  if (inSoil) wet = b.moist >= 66 ? 2 : b.moist >= 33 ? 1 : 0;
+  uint16_t soilCol = SOIL_COL[wet], soilTop = SOIL_TOP[wet];
   for (int y = soilY; y < 240; y++) {
     int dx = (int)sqrtf((float)(119 * 119 - (y - CENTER) * (y - CENTER)));
-    g.hline(CENTER - dx, y, dx * 2, y < soilY + 3 ? C_SOIL2 : C_SOIL);
+    g.hline(CENTER - dx, y, dx * 2, y < soilY + 3 ? soilTop : soilCol);
   }
   bool kinshi = inSoil && b.food == KINSHI && b.foodLeft > 0;
   for (int i = 0; i < 40; i++) {  // fixed soil specks; white threads in a kinshi bottle
@@ -874,9 +880,8 @@ void App::drawHome(Gfx &g) {
     int dx = x - CENTER, dy = y - CENTER;
     if (dx * dx + dy * dy >= 112 * 112) continue;
     if (kinshi && (i % 3) == 0) g.fillRect(x, y, 6, 1, rgb565(0xee, 0xe8, 0xd8));
-    else g.fillRect(x, y, 2, 2, C_SOIL2);
+    else g.fillRect(x, y, 2, 2, soilTop);
   }
-  if (b.stage == LARVA && b.moist > 85) g.fillRect(40, soilY, 160, 2, C_BLUE);
   if (b.stage == EMPTY) {
     g.text(CENTER, 96, "EMPTY TANK", C_INK, 2, MIDDLE);
     // a larva picture and the B button: press B to start
@@ -890,7 +895,7 @@ void App::drawHome(Gfx &g) {
     drawGrave(g, b, frameN);
   } else if (inSoil) {
     // the larva or pupa lies in its own chamber in the soil
-    uint16_t cell = shade(C_SOIL, 0.6f);
+    uint16_t cell = shade(soilCol, 0.6f);
     g.fillEllipse(CENTER, 160, 46, 30, cell);
     if (b.stage == LARVA) drawBeetle(g, b, CENTER, 160, 2, frameN);
     else drawSidePose(g, b.species, b.sizeMm ? b.sizeMm : 0, CENTER + 36, 176, 1.5f, 0, false, 0, 0, SPR_PUPA);
@@ -936,7 +941,7 @@ void App::drawHome(Gfx &g) {
   }
   // left / right side: slot and name
   snprintf(buf, sizeof(buf), "%d/%d", w.active + 1, SLOTS);
-  g.text(18, 116, buf, C_INK, 1);
+  g.text(20, 90, buf, C_INK, 1);
   if (b.stage != EMPTY) {
     snprintf(buf, sizeof(buf), "%s %s", NAMES[b.nameIdx], STAGE_NAME[b.stage]);
     g.text(CENTER, 50, buf, C_INK, 1, MIDDLE);
@@ -962,9 +967,10 @@ void App::drawHome(Gfx &g) {
   }
   // menu
   if (menu >= 0) {
-    g.roundRect(40, 166, 160, 46, 12, C_PANEL);
-    drawIcon(g, (Icon)menu, 66, 189, 2);  // menu icons follow the menu order
-    g.text(140, 182, MENU_NAME[menu], C_TEXT, 2, MIDDLE);
+    // up in the middle of the sky, clear of the larva and the beetle
+    g.roundRect(40, 62, 160, 46, 12, C_PANEL);
+    drawIcon(g, (Icon)menu, 66, 85, 2);  // menu icons follow the menu order
+    g.text(140, 78, MENU_NAME[menu], C_TEXT, 2, MIDDLE);
     for (int i = 0; i < M_COUNT; i++) {  // dots along the rim
       float ang = (130 + i * 10.0f) * 3.14159f / 180;
       int x = CENTER + (int)(sinf(ang) * 108), y = CENTER - (int)(cosf(ang) * 108);
