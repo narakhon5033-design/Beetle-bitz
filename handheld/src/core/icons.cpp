@@ -980,6 +980,24 @@ static const char ICONS[IC_COUNT][16][17] = {
         "................",
         "................",
     },
+    {  // scene
+        "................",
+        "kkkkkkkkkkkkkkkk",
+        "kllllllllllllllk",
+        "klccccccccccyylk",
+        "klccccccccccyylk",
+        "klccccccccccccck",
+        "klcccgggccccccck",
+        "klccgggggcccgglk",
+        "klcgggggggcggggk",
+        "klggggGggggggGgk",
+        "klgGgggggGgggggk",
+        "klggggggggggggg.",
+        "kllllllllllllllk",
+        "kkkkkkkkkkkkkkkk",
+        "................",
+        "................",
+    },
 };
 
 void drawIcon(Gfx &g, Icon id, int cx, int cy, int s) {

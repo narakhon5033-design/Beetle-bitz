@@ -10,10 +10,10 @@ namespace bb {
 
 static const char *const MENU_NAME[M_COUNT] = {"STATUS", "FEED", "WATER", "CLEAN", "HEAL",
                                                "ZIP",    "PLAY", "BAG",   "SKILL", "TRAIN",
-                                               "STORY", "ARENA",  "DUNGEON", "LINK", "BOOK",  "TANK",  "CLOCK"};
+                                               "STORY", "ARENA",  "DUNGEON", "LINK", "BOOK",  "TANK",  "SCENE", "CLOCK"};
 static const Icon MENU_ICON[M_COUNT] = {IC_STATUS, IC_FEED, IC_WATER, IC_CLEAN, IC_HEAL,
                                         IC_ZIP,    IC_PLAY, IC_BAG,   IC_SKILL, IC_TRAIN,
-                                        IC_STORY, IC_ARENA,  IC_DUNGEON, IC_LINK, IC_BOOK,  IC_TANK,  IC_CLOCK};
+                                        IC_STORY, IC_ARENA,  IC_DUNGEON, IC_LINK, IC_BOOK,  IC_TANK,  IC_SCENE, IC_CLOCK};
 static const Icon ITEM_ICON[IT_COUNT] = {IC_IT_FOOD, IC_IT_WATER, IC_IT_VITA, IC_IT_SKIN, IC_IT_TIME};
 static const char *const ITEM_HELP[IT_COUNT] = {"FULL FOOD / NOT HUNGRY", "BEST SOIL / STAMINA +1",
                                                 "ALL STATS UP", "NEW COLOUR", "LARVA AND PUPA GROW FAST"};
@@ -367,6 +367,23 @@ void App::update(uint32_t now, uint8_t pressed) {
       break;
     }
 
+    case SC_SCENE:
+      if (pressed & BTN_A) sel = (sel + 1) % 6;
+      if (pressed & BTN_C) go(SC_HOME);
+      if (pressed & BTN_B) {
+        if (!sceneOpen(w, sel)) {
+          char need[20];
+          snprintf(need, sizeof(need), "STAGE %d", (sel - 1) * 10 + 1);
+          say("REACH STORY", need, 1800);
+        } else {
+          w.homeBg = sel;
+          p.save(w);
+          go(SC_HOME);
+          tone(1800, 80);
+        }
+      }
+      break;
+
     case SC_LOOT:
       if (pressed && ms - sceneAt > 800) {
         haveLoot = false;
@@ -679,6 +696,10 @@ void App::doMenu(MenuItem m) {
     case M_TANK:
       go(SC_TANK);
       sel = w.active;
+      break;
+    case M_SCENE:
+      go(SC_SCENE);
+      sel = w.homeBg % 6;
       break;
     case M_CLOCK:
       go(SC_CLOCK);
@@ -1232,6 +1253,98 @@ static void coinLine(Gfx &g, int x, int y, const char *pre, long n, uint16_t col
   g.text(x + 6, y, buf, col, 2, MIDDLE);
 }
 
+// Blacks out rows y0..y1 outside the round screen (scenery may spill there).
+static void maskRound(Gfx &g, int y0, int y1) {
+  for (int y = y0; y < y1; y++) {
+    int d = y - CENTER, dx = d * d < 119 * 119 ? (int)sqrtf((float)(119 * 119 - d * d)) : 0;
+    g.hline(0, y, CENTER - dx, C_BLACK);
+    g.hline(CENTER + dx, y, SCREEN - CENTER - dx, C_BLACK);
+  }
+}
+
+// Home scenery behind the tank (sky part only, above ground y = gy). Light
+// colours on purpose, so a black beetle still stands out.
+static void drawHomeScene(Gfx &g, int c, int gy, uint32_t t) {
+  auto sky = [&](uint16_t col) {
+    for (int y = 1; y < gy; y++) {
+      int dx = (int)sqrtf((float)(119 * 119 - (y - CENTER) * (y - CENTER)));
+      g.hline(CENTER - dx, y, dx * 2, col);
+    }
+  };
+  switch (c) {
+    case 1: {  // MOSSY WOOD
+      sky(rgb565(0xcc, 0xe8, 0xb4));
+      static const int16_t TR[4][2] = {{30, 14}, {92, 10}, {158, 16}, {214, 12}};
+      for (auto &r : TR) g.fillRect(r[0] - r[1] / 2, 0, r[1], gy, rgb565(0xb4, 0x9c, 0x7a));
+      for (int i = 0; i < 6; i++) g.fillCircle(8 + i * 46, 26 + (i & 1) * 12, 28, rgb565(0xae, 0xd8, 0x94));
+      for (int i = 0; i < 3; i++) {
+        int x = 40 + i * 74;
+        g.fillRect(x - 2, gy - 8, 4, 8, rgb565(0xf4, 0xec, 0xd8));
+        g.fillEllipse(x, gy - 9, 7, 4, rgb565(0xe8, 0x70, 0x60));
+      }
+      break;
+    }
+    case 2: {  // RIVER BANK
+      sky(rgb565(0xd4, 0xee, 0xfa));
+      g.fillCircle(56, 40, 14, rgb565(0xff, 0xf6, 0xc8));
+      g.fillRect(0, gy - 16, SCREEN, 16, rgb565(0xa8, 0xd8, 0xf2));
+      for (int i = 0; i < 6; i++) {
+        int x = (int)((i * 43 + t / 50) % 250) - 5;
+        g.fillRect(x, gy - 12 + (i % 3) * 4, 12, 2, C_WHITE);
+      }
+      for (int i = 0; i < 6; i++) {
+        int x = 18 + i * 40;
+        g.line(x, gy, x + 2, gy - 30 - (i % 3) * 6, 2, rgb565(0x8c, 0xb8, 0x6a));
+        g.fillEllipse(x + 2, gy - 32 - (i % 3) * 6, 2, 6, rgb565(0xb0, 0x88, 0x5c));
+      }
+      break;
+    }
+    case 3: {  // FIRE HILL
+      sky(rgb565(0xfc, 0xdc, 0xc0));
+      for (int y = 40; y < gy; y++) {
+        int half = (y - 40) * 3 / 2 + 10;
+        g.hline(CENTER - half, y, half * 2, rgb565(0xe4, 0xb4, 0x9c));
+      }
+      g.fillRect(CENTER - 10, 40, 20, 4, rgb565(0xff, 0xa8, 0x50));
+      for (int i = 0; i < 3; i++) g.fillCircle(CENTER - 4 + i * 6, 30 - i * 8 - (int)(t / 300 % 5), 5 + i * 2, rgb565(0xe8, 0xe0, 0xdc));
+      for (int i = 0; i < 8; i++) {
+        int x = 24 + (i * 53) % 190, y = gy - (int)((t / 35 + i * 31) % (gy - 20));
+        g.fillRect(x, y, 2, 2, rgb565(0xff, 0x90, 0x40));
+      }
+      break;
+    }
+    case 4: {  // SKY TREE
+      sky(rgb565(0xdc, 0xf2, 0xff));
+      for (int i = 0; i < 4; i++) {
+        int x = (int)((i * 73 + t / 70) % 300) - 40, y = 30 + (i * 29) % (gy > 80 ? gy - 50 : 30);
+        g.fillCircle(x, y, 10, C_WHITE);
+        g.fillCircle(x + 12, y - 4, 13, C_WHITE);
+        g.fillCircle(x + 26, y, 9, C_WHITE);
+      }
+      for (int i = 0; i < 4; i++) g.fillCircle(i * 80, 0, 26, rgb565(0xa8, 0xd8, 0x8c));
+      break;
+    }
+    case 5: {  // KING'S LOG: a soft lilac evening with gold stars and a pale moon
+      sky(rgb565(0xe0, 0xd6, 0xf4));
+      for (int i = 0; i < 14; i++) {
+        int x = 30 + (i * 71) % 180, y = 16 + (i * 37) % (gy > 60 ? gy - 30 : 30);
+        bool tw = ((t / 450) + i) % 4 == 0;
+        g.fillRect(x, y, tw ? 3 : 2, tw ? 3 : 2, rgb565(0xd8, 0xa8, 0x30));
+      }
+      g.fillCircle(176, 44, 13, rgb565(0xff, 0xf8, 0xdc));
+      for (int i = 0; i < 2; i++) {  // gold banners
+        int x = i ? 196 : 30;
+        g.fillRect(x, 30, 14, 26, rgb565(0xe8, 0xc0, 0x50));
+        g.fillRect(x + 5, 36, 4, 12, rgb565(0xb0, 0x40, 0x40));
+      }
+      break;
+    }
+    default:
+      return;
+  }
+  maskRound(g, 0, gy);
+}
+
 static void panel(Gfx &g, const char *a, const char *b) {
   g.roundRect(30, 92, 180, 56, 10, C_PANEL);
   g.text(CENTER, b[0] ? 102 : 113, a, C_TEXT, 2, MIDDLE);
@@ -1313,6 +1426,29 @@ void App::draw(Gfx &g) {
     case SC_DUNGEON: drawDungeon(g); break;
     case SC_LOOT: drawLoot(g); break;
     case SC_STORY: drawStory(g); break;
+    case SC_SCENE: {
+      // a big preview of the scene under the cursor; locked ones are dimmed
+      static const char *const NM[6] = {"MEADOW", "MOSSY WOOD", "RIVER BANK", "FIRE HILL", "SKY TREE", "KING'S LOG"};
+      bool open = sceneOpen(w, sel);
+      frame(g, C_LEAF);
+      drawHomeScene(g, sel, 150, open ? ms : 0);
+      g.fillRect(0, 150, SCREEN, 90, rgb565(0x7a, 0x52, 0x2c));
+      if (!open) {
+        for (int y = 0; y < 150; y += 2) g.hline(0, y, SCREEN, C_BG);  // dimmed: still locked
+        drawIcon(g, IC_LOCK, CENTER, 90, 3);
+      }
+      g.roundRect(30, 24, 180, 36, 10, C_PANEL);
+      g.text(CENTER, 30, "SCENE", C_DIM, 1, MIDDLE);
+      g.text(CENTER, 42, NM[sel % 6], w.homeBg == sel ? C_GOLD : C_TEXT, 1, MIDDLE);
+      char buf[24];
+      if (open) snprintf(buf, sizeof(buf), w.homeBg == sel ? "IN USE" : "B:USE IT");
+      else snprintf(buf, sizeof(buf), "STORY STAGE %d", (sel - 1) * 10 + 1);
+      g.text(CENTER, 178, buf, open ? C_GOLD : C_TEXT, 1, MIDDLE);
+      for (int i = 0; i < 6; i++)
+        g.fillCircle(CENTER - 40 + i * 16, 198, i == sel ? 5 : 3, sceneOpen(w, i) ? C_GOLD : C_DIM);
+      g.text(CENTER, 212, "A:NEXT C:BACK", C_DIM, 1, MIDDLE);
+      break;
+    }
     case SC_HOME: drawHome(g); break;
     case SC_STATUS: drawStatus(g); break;
     case SC_FOOD: {
@@ -1560,6 +1696,7 @@ void App::drawHome(Gfx &g) {
   // Side view into the tank: soil cross-section below, air above.
   bool inSoil = b.stage == LARVA || b.stage == PUPA || b.stage == EGG;
   int soilY = inSoil ? 104 : 172;
+  if (w.homeBg && sceneOpen(w, w.homeBg)) drawHomeScene(g, w.homeBg % 6, soilY, zipped(w, w.active) ? 0 : ms);
   // Soil colour shows the moisture in three steps: wet = dark, dry = light.
   static const uint16_t SOIL_COL[3] = {rgb565(0xa8, 0x84, 0x56), rgb565(0x7a, 0x52, 0x2c), rgb565(0x4a, 0x2e, 0x16)};
   static const uint16_t SOIL_TOP[3] = {rgb565(0xc4, 0xa0, 0x70), rgb565(0x96, 0x6a, 0x3c), rgb565(0x66, 0x44, 0x24)};
@@ -2244,6 +2381,7 @@ void App::drawBattle(Gfx &g) {
     g.text(x, LOG - 70 - (int)((t - CUT_HIT) * 24), buf, ev->side == mySide ? C_GOLD : C_RED, 2, MIDDLE);
   }
 
+  maskRound(g, 0, SCREEN);  // the scenery stays inside the round screen
   // top panel: names, HP, team dots
   g.roundRect(40, 16, 160, 40, 10, C_PANEL);
   g.text(48, 21, NAMES[me.nameIdx], C_GOLD, 1, LEFT);

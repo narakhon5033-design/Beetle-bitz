@@ -58,7 +58,8 @@ struct BookEntry {
 
 constexpr int SLOTS = 4;
 constexpr int BOOK_MAX = 48;
-constexpr uint32_t SAVE_MAGIC = 0xBEE71E09;
+constexpr uint32_t SAVE_MAGIC = 0xBEE71E0A;
+constexpr uint32_t SAVE_MAGIC_V9 = 0xBEE71E09;  // before home scenes
 constexpr uint32_t SAVE_MAGIC_V8 = 0xBEE71E08;  // before levels and story replays
 constexpr uint32_t SAVE_MAGIC_V7 = 0xBEE71E07;  // before story mode and ranks
 constexpr uint32_t SAVE_MAGIC_V6 = 0xBEE71E06;  // before coins and the skill shop
@@ -140,7 +141,11 @@ struct World {
   uint16_t exp[SLOTS];     // exp toward the next level
   uint32_t replayDay;      // day the replay counts below are for
   uint8_t replays[50];     // replays of a cleared story stage that day
+  // Added in version 10.
+  uint8_t homeBg;          // home scenery: 0 plain, 1..5 the story chapters
 };
+// Home scenery c (1..5) opens once story mode reaches that chapter.
+inline bool sceneOpen(const World &w, int c) { return c == 0 || w.storyDone >= (c - 1) * 10; }
 
 // ---- levels: adults earn exp from training, fights and the dungeon ----
 constexpr int LV_MAX = 50;

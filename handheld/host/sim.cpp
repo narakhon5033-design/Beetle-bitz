@@ -1129,6 +1129,54 @@ static void testStory() {
   shot(a7, "43_hurt_tanks");
 }
 
+// Home scenes unlock with story chapters; old saves still load.
+static void testScenes() {
+  uint32_t t = makeTime(2026, 12, 18, 9, 0);
+  World w;
+  uint32_t tt = t;
+  threeAdults(w, tt, 3, 5, 0);
+  startLarva(w.slot[3], 4, 2, t - 3 * HOUR);
+  CHECK(sceneOpen(w, 0) && sceneOpen(w, 1) && !sceneOpen(w, 2), "only the first chapter's scene at first");
+  w.storyDone = 40;
+  CHECK(sceneOpen(w, 5), "all five once chapter 5 is reached");
+  HostPlatform p(3);
+  p.t = tt;
+  App a(w, p);
+  uint32_t ms = 1000;
+  a.begin(ms);
+  w.storyDone = 12;  // chapters 1 and 2 reached
+  press(a, p, ms, BTN_A);
+  for (int i = 0; i < M_SCENE; i++) press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);
+  CHECK(a.scene == SC_SCENE, "scene picker, scene=%d", a.scene);
+  press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_A);
+  shot(a, "46_scene_locked");
+  press(a, p, ms, BTN_B);
+  CHECK(w.homeBg == 0, "a locked scene can't be used");
+  press(a, p, ms, 0, 70);
+  w.storyDone = 40;
+  const char *nm[5] = {"46_home_wood", "46_home_river", "46_home_fire", "46_home_sky", "46_home_king"};
+  for (int c = 1; c <= 5; c++) {
+    w.homeBg = (uint8_t)c;
+    w.active = (uint8_t)(c % 2 ? 0 : 3);  // adults and a larva
+    if (a.scene != SC_HOME) press(a, p, ms, BTN_C);
+    press(a, p, ms, 0, 4);
+    shot(a, nm[c - 1]);
+  }
+  // an old save (version 7, padded at the end) still loads
+  World old = w;
+  old.magic = SAVE_MAGIC_V7;
+  uint32_t n = (uint32_t)((offsetof(World, storyOwned) + 3) & ~3u);
+  CHECK(worldLoad(old, n) && old.magic == SAVE_MAGIC && old.storyDone == 0 && old.coins == w.coins,
+        "a version 7 save loads");
+  World v9 = w;
+  v9.magic = SAVE_MAGIC_V9;
+  n = (uint32_t)((offsetof(World, homeBg) + 3) & ~3u);
+  CHECK(worldLoad(v9, n) && v9.homeBg == 0 && v9.storyDone == w.storyDone, "a version 9 save loads");
+}
+
 // Every species' grub at L1, L2 and L3 (start and end) on one real-size scale.
 static void larvaScale() {
   const int W = 900, H = 110 + SPECIES_COUNT * 104;
@@ -1231,6 +1279,7 @@ int main(int argc, char **argv) {
   screenshotsNew();
   testEggsDungeon();
   testStory();
+  testScenes();
   larvaScale();
   printf(fails ? "%d CHECK(S) FAILED\n" : "ALL CHECKS PASSED\n", fails);
   return fails ? 1 : 0;

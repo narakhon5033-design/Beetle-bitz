@@ -923,3 +923,20 @@ I['hurt']=[  # crossed bandage
 "..kkk......kkk..",
 "................",
 "................"]
+I['scene']=[  # picture frame with hills and the sun
+"................",
+"kkkkkkkkkkkkkkkk",
+"kllllllllllllllk",
+"klccccccccccyylk",
+"klccccccccccyylk",
+"klccccccccccccck",
+"klcccgggccccccck",
+"klccgggggcccgglk",
+"klcgggggggcggggk",
+"klggggGggggggGgk",
+"klgGgggggGgggggk",
+"klggggggggggggg.",
+"kllllllllllllllk",
+"kkkkkkkkkkkkkkkk",
+"................",
+"................"]

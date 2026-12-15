@@ -87,33 +87,47 @@ static void ownEquipped(World &w) {
       if (w.ext2[i].equip[k] < SK_ST0) w.skillsOwned |= (uint8_t)(1 << w.ext2[i].equip[k]);
 }
 
+// An older save ends where a newer field starts, give or take the padding
+// the compiler put after its last field.
+static bool savedUpTo(uint32_t n, uint32_t off) { return n >= off && n <= ((off + 3) & ~3u); }
+
 bool worldLoad(World &w, uint32_t n) {
   bool ok = false;
   if (w.magic == SAVE_MAGIC && n == sizeof(World)) return true;
-  if (w.magic == SAVE_MAGIC_V8 && n == offsetof(World, lv)) {
+  if (w.magic == SAVE_MAGIC_V9 && savedUpTo(n, offsetof(World, homeBg))) {
+    n = offsetof(World, homeBg);
     memset((uint8_t *)&w + n, 0, sizeof(World) - n);
     w.magic = SAVE_MAGIC;
     return true;
   }
-  if (w.magic == SAVE_MAGIC_V7 && n == offsetof(World, storyOwned)) {
+  if (w.magic == SAVE_MAGIC_V8 && savedUpTo(n, offsetof(World, lv))) {
+    n = offsetof(World, lv);
     memset((uint8_t *)&w + n, 0, sizeof(World) - n);
     w.magic = SAVE_MAGIC;
     return true;
   }
-  if (w.magic == SAVE_MAGIC_V6 && n == offsetof(World, coins)) {
+  if (w.magic == SAVE_MAGIC_V7 && savedUpTo(n, offsetof(World, storyOwned))) {
+    n = offsetof(World, storyOwned);
+    memset((uint8_t *)&w + n, 0, sizeof(World) - n);
+    w.magic = SAVE_MAGIC;
+    return true;
+  }
+  if (w.magic == SAVE_MAGIC_V6 && savedUpTo(n, offsetof(World, coins))) {
+    n = offsetof(World, coins);
     memset((uint8_t *)&w + n, 0, sizeof(World) - n);
     w.magic = SAVE_MAGIC;
     ownEquipped(w);
     return true;
   }
-  if (w.magic == SAVE_MAGIC_V5 && n == offsetof(World, idleAt)) {
+  if (w.magic == SAVE_MAGIC_V5 && savedUpTo(n, offsetof(World, idleAt))) {
+    n = offsetof(World, idleAt);
     memset((uint8_t *)&w + n, 0, sizeof(World) - n);
     w.magic = SAVE_MAGIC;
     ownEquipped(w);
     return true;
   }
-  if (w.magic == SAVE_MAGIC_V4 && n == offsetof(World, ext2)) ok = true;
-  if (w.magic == SAVE_MAGIC_V3 && n == offsetof(World, ext)) ok = true;
+  if (w.magic == SAVE_MAGIC_V4 && savedUpTo(n, offsetof(World, ext2))) ok = true, n = offsetof(World, ext2);
+  if (w.magic == SAVE_MAGIC_V3 && savedUpTo(n, offsetof(World, ext))) ok = true, n = offsetof(World, ext);
   if (!ok) return false;
   memset((uint8_t *)&w + n, 0, sizeof(World) - n);
   w.magic = SAVE_MAGIC;

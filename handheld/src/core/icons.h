@@ -61,6 +61,7 @@ enum Icon : uint8_t {
   IC_STORY,
   IC_RANK,
   IC_HURT,
+  IC_SCENE,
   IC_COUNT
 };
 
