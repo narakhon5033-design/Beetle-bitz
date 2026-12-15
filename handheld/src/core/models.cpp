@@ -161,6 +161,8 @@ static uint16_t roleColor(Role r, const Species &s, bool pupa, bool dead) {
     case R_HAIR: c = rgb565(0xc8, 0x8a, 0x4a); break;
     case R_GOLD: c = rgb565(0xc4, 0x90, 0x2e); break;
     case R_SPOT: c = rgb565(0x14, 0x10, 0x0c); break;
+    case R_WHITE: c = rgb565(0xf0, 0xec, 0xdc); break;
+    case R_GREEN: c = rgb565(0x2e, 0x9a, 0x4a); break;
     default: c = rgb565(0x1a, 0x14, 0x10); break;
   }
   if (g_skin && !pupa && !dead && (r == R_BODY || r == R_ELY || r == R_HORN || r == R_LEG || r == R_SEAM)) {
@@ -193,8 +195,11 @@ static void addShape(Model3D &m, const Shape3 &sh, const Species &s, bool pupa, 
 }
 
 void buildModel(Model3D &m, uint8_t species, bool pupa, bool dead, int legPhase) {
-  const Species &s = SPECIES[species];
-  const SpeciesModel &md = MODELS[species];
+  buildModelFor(m, SPECIES[species], MODELS[species], pupa, dead, legPhase, species == 3);
+}
+
+void buildModelFor(Model3D &m, const Species &s, const SpeciesModel &md, bool pupa, bool dead, int legPhase,
+                   bool spots) {
   const Shape3 *body = md.stagBody ? STAG_BODY : RHINO_BODY;
   const Shape3 *legs = md.stagBody ? STAG_LEGS : RHINO_LEGS;
   int nb = md.stagBody ? sizeof(STAG_BODY) / sizeof(Shape3) : sizeof(RHINO_BODY) / sizeof(Shape3);
@@ -227,7 +232,7 @@ void buildModel(Model3D &m, uint8_t species, bool pupa, bool dead, int legPhase)
     }
   }
   for (int i = 0; i < md.count; i++) addShape(m, md.shapes[i], s, pupa, dead, legPhase);
-  if (species == 3 && !pupa && !fly) {
+  if (spots && !pupa && !fly) {
     // Hercules: sparse black spots on the wing covers (placed on the surface)
     static const float sp[][3] = {{-24, 0.9f, 1.1f}, {-20, -0.6f, 1.3f}, {-16, 0.2f, 1.0f}, {-12, 1.1f, 1.2f},
                                   {-8, -0.9f, 1.0f}, {-6, 0.5f, 0.8f},   {-22, -1.2f, 0.9f}, {-10, -0.2f, 1.1f},

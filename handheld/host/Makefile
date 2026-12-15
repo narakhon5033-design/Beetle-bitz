@@ -15,3 +15,8 @@ models: $(CORE) export.cpp
 	cp out/models/beetle-models.json ../docs/models/
 	python3 ppm2png.py out/models ../docs/models
 .PHONY: test models
+candidates: $(CORE) candidates.cpp
+	$(CXX) -std=c++17 -O1 -I../src/core $(CORE) candidates.cpp -o candidates
+	mkdir -p out/cand
+	./candidates out/cand
+.PHONY: candidates

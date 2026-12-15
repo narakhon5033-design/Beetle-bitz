@@ -7,7 +7,7 @@
 
 namespace bb {
 
-enum Role : uint8_t { R_BODY, R_ELY, R_HORN, R_LEG, R_EYE, R_SEAM, R_HAIR, R_GOLD, R_SPOT, R_BLACK };
+enum Role : uint8_t { R_BODY, R_ELY, R_HORN, R_LEG, R_EYE, R_SEAM, R_HAIR, R_GOLD, R_SPOT, R_BLACK, R_WHITE, R_GREEN };
 enum ShapeKind : uint8_t { K_BLOB, K_TUBE };
 
 struct Shape3 {
@@ -35,5 +35,9 @@ void setSkin(uint8_t skin);
 // covers lift and the wings beat (flap 0..1 is the wing beat). Set back to 0.
 void setFlight(bool on, float flap);
 void buildModel(Model3D &m, uint8_t species, bool pupa, bool dead, int legPhase);
+// Same for any body plan and colours (used for species not in the game yet).
+// spots: sparse black spots on the wing covers, like a Hercules.
+void buildModelFor(Model3D &m, const Species &s, const SpeciesModel &md, bool pupa, bool dead, int legPhase,
+                   bool spots);
 
 }  // namespace bb
