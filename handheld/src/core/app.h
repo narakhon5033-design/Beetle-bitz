@@ -14,7 +14,7 @@ namespace bb {
 enum Scene : uint8_t {
   SC_HOME, SC_STATUS, SC_FOOD, SC_TRAIN_PICK, SC_TRAIN, SC_TRAIN_DONE, SC_ARENA,
   SC_LINK_ROLE, SC_LINK_WAIT, SC_BATTLE, SC_BATTLE_END, SC_BOOK, SC_TANK, SC_NEW,
-  SC_CLOCK, SC_CONFIRM, SC_PLAY, SC_GAME, SC_GAME_END, SC_BAG, SC_SKILLS, SC_DUNGEON, SC_LOOT, SC_STORY, SC_SCENE
+  SC_CLOCK, SC_CONFIRM, SC_PLAY, SC_GAME, SC_GAME_END, SC_BAG, SC_SKILLS, SC_DUNGEON, SC_LOOT, SC_STORY, SC_SCENE, SC_LINK_MODE, SC_TRADE
 };
 
 enum MenuItem : uint8_t {
@@ -112,6 +112,26 @@ class App {
   int8_t resultText = 0;  // 0 none, 1 win, 2 lose, 3 link lost
   char deaths[3][14];
   uint8_t deathN = 0;
+
+  // trade over the link: each side offers one thing, both say yes, then swap
+  enum : uint8_t { TK_NONE, TK_ITEM, TK_SKILL, TK_BEETLE };
+  struct Offer {
+    uint8_t kind, id;
+    uint8_t pay[20];  // a beetle travels as these bytes
+  };
+  bool trading = false;
+  Offer myOff, theirOff;
+  bool myLocked = false, theirLocked = false, tradeApplied = false;
+  uint8_t myAcc = 0, theirAcc = 0;  // 0 not yet, 1 yes, 2 no
+  uint8_t optKind[24], optId[24], optN = 0;
+  uint32_t lastTradeTx = 0, tradeDoneAt = 0;
+  void tradeOptions();
+  void sendTrade();
+  void applyTrade();
+  bool canTake(const Offer &o) const;
+  void offerName(const Offer &o, char *out, int n) const;
+  void drawOffer(Gfx &g, const Offer &o, int cx, int cy) const;
+  void drawTrade(Gfx &g);
 
   // link
   uint8_t rx[64];

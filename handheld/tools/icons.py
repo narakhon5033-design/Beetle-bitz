@@ -940,3 +940,20 @@ I['scene']=[  # picture frame with hills and the sun
 "kkkkkkkkkkkkkkkk",
 "................",
 "................"]
+I['trade']=[  # two arrows swapping
+"................",
+"..........k.....",
+"..........kk....",
+"..kkkkkkkkkgk...",
+"..kggggggggggk..",
+"..kkkkkkkkkgk...",
+"..........kk....",
+"....k.....k.....",
+"...kk...........",
+"..kbkkkkkkkkkk..",
+".kbbbbbbbbbbbk..",
+"..kbkkkkkkkkkk..",
+"...kk...........",
+"....k...........",
+"................",
+"................"]

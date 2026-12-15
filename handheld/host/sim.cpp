@@ -314,6 +314,7 @@ static void testLinkBattle() {
     press(x, p, ms, BTN_A);                                  // menu opens on STATUS
     for (int i = 0; i < M_LINK; i++) press(x, p, ms, BTN_A);  // move to LINK
     press(x, p, ms, BTN_B);
+    press(x, p, ms, BTN_B);                                  // BATTLE (not TRADE)
     if (!host) press(x, p, ms, BTN_A);
     press(x, p, ms, BTN_B);
   };
@@ -1129,6 +1130,98 @@ static void testStory() {
   shot(a7, "43_hurt_tanks");
 }
 
+// Trading over the link: a beetle for a skill, then a refused trade.
+static void testTrade() {
+  uint32_t t = makeTime(2026, 12, 19, 18, 0);
+  World w1, w2;
+  uint32_t t1 = t, t2 = t;
+  threeAdults(w1, t1, 2, 3, 6);  // A has three adults and an empty tank
+  worldInit(w2, t2);             // B: only a larva, but a story skill and items
+  startLarva(w2.slot[0], 1, 3, t2);
+  w2.storyOwned = 1 << 5;        // IRON PIERCE
+  w2.items[IT_TIME] = 2;
+  w1.lv[1] = 17;
+  HostPlatform p1(61), p2(62);
+  p1.t = p2.t = t;
+  Pipe a2b, b2a;
+  p1.out = &a2b;
+  p1.in = &b2a;
+  p2.out = &b2a;
+  p2.in = &a2b;
+  App A(w1, p1), B(w2, p2);
+  uint32_t ms = 1000;
+  A.begin(ms);
+  B.begin(ms);
+  auto open = [&](App &x, HostPlatform &p, bool host) {
+    press(x, p, ms, BTN_A);
+    for (int i = 0; i < M_LINK; i++) press(x, p, ms, BTN_A);
+    press(x, p, ms, BTN_B);
+    press(x, p, ms, BTN_A);  // TRADE
+    if (&x == &A) shot(x, "47_link_mode");
+    press(x, p, ms, BTN_B);
+    if (!host) press(x, p, ms, BTN_A);
+    press(x, p, ms, BTN_B);
+  };
+  open(A, p1, true);
+  open(B, p2, false);
+  auto run = [&](int frames) {
+    for (int i = 0; i < frames; i++) {
+      ms += 33;
+      A.update(ms, 0);
+      B.update(ms, 0);
+    }
+  };
+  run(30);
+  CHECK(A.scene == SC_TRADE && B.scene == SC_TRADE, "both in trade, A=%d B=%d", A.scene, B.scene);
+  // A offers the beetle in tank 2 (Lv.17): its options are NOTHING and the three beetles
+  uint8_t givenSpecies = w1.slot[1].species;
+  press(A, p1, ms, BTN_A);
+  press(A, p1, ms, BTN_A);
+  shot(A, "47_trade_pick");
+  press(A, p1, ms, BTN_B);  // offer beetle in tank 2 (index 1)
+  // B offers IRON PIERCE: options [NOTHING, TIME BOOST, IRON PIERCE]
+  press(B, p2, ms, BTN_A);
+  press(B, p2, ms, BTN_A);
+  press(B, p2, ms, BTN_B);
+  run(40);
+  shot(A, "47_trade_offers");
+  press(A, p1, ms, BTN_B);  // YES
+  run(20);
+  shot(B, "47_trade_they_said_yes");
+  press(B, p2, ms, BTN_B);  // YES
+  run(60);
+  CHECK(A.scene == SC_TRADE && B.scene == SC_TRADE, "still on the result screen");
+  shot(B, "47_trade_done");
+  CHECK(w1.slot[1].stage == EMPTY, "A gave the beetle away");
+  CHECK(skillOwned(w1, SK_ST0 + 5) && !skillOwned(w2, SK_ST0 + 5), "the skill moved to A");
+  int got = -1;
+  for (int i = 0; i < SLOTS; i++)
+    if (w2.slot[i].stage == ADULT) got = i;
+  CHECK(got >= 0 && levelOf(w2, got) == 17 && w2.slot[got].species == givenSpecies,
+        "B got the Lv.17 beetle (slot %d)", got);
+  press(A, p1, ms, BTN_B, 10);
+  press(B, p2, ms, BTN_B, 10);
+  CHECK(A.scene == SC_HOME && B.scene == SC_HOME, "both home");
+  // a refused trade changes nothing
+  uint8_t timeBefore = w2.items[IT_TIME];
+  open(A, p1, true);
+  open(B, p2, false);
+  run(30);
+  press(A, p1, ms, BTN_B);  // A offers nothing
+  press(B, p2, ms, BTN_A);  // B: TIME BOOST
+  press(B, p2, ms, BTN_B);
+  run(40);
+  press(A, p1, ms, BTN_A);  // NO
+  press(A, p1, ms, BTN_B);
+  run(40);
+  CHECK(B.scene == SC_TRADE && w2.items[IT_TIME] == timeBefore, "no means no trade");
+  shot(B, "47_trade_refused");
+  run(50);
+  press(A, p1, ms, BTN_B, 60);
+  press(B, p2, ms, BTN_B, 60);
+  CHECK(A.scene == SC_HOME && B.scene == SC_HOME, "both home again A=%d B=%d", A.scene, B.scene);
+}
+
 // Home scenes unlock with story chapters; old saves still load.
 static void testScenes() {
   uint32_t t = makeTime(2026, 12, 18, 9, 0);
@@ -1280,6 +1373,7 @@ int main(int argc, char **argv) {
   testEggsDungeon();
   testStory();
   testScenes();
+  testTrade();
   larvaScale();
   printf(fails ? "%d CHECK(S) FAILED\n" : "ALL CHECKS PASSED\n", fails);
   return fails ? 1 : 0;

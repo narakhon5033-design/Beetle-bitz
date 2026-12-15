@@ -27,7 +27,7 @@ static const char *const COURSE_NAME[2] = {"POWER", "SPEED"};
 static const char *const LEAGUE_NAME[5] = {"VILLAGE", "MARKET", "JUNGLE", "NORTH", "GOLD RING"};
 
 // ---- link packets: [0xB7, type, round, len, data..., checksum] ----
-enum : uint8_t { PK_HELLO = 1, PK_PICK = 2 };
+enum : uint8_t { PK_HELLO = 1, PK_PICK = 2, PK_TRADE = 3 };
 constexpr uint8_t PK_START = 0xB7;
 // battle challenges: 3 s each (rock-paper-scissors has no time limit)
 constexpr uint32_t CHARGE_MS = 3000;
@@ -270,6 +270,20 @@ void App::update(uint32_t now, uint8_t pressed) {
       }
       break;
 
+    case SC_LINK_MODE:
+      if (pressed & BTN_A) sel = (sel + 1) % 2;
+      if (pressed & BTN_C) go(SC_HOME);
+      if (pressed & BTN_B) {
+        uint8_t ready[SLOTS];
+        if (sel == 0 && readyAdults(w, ready) < TEAM) {
+          say("NEED 3 ADULTS", "READY TO FIGHT", 2200);
+        } else {
+          trading = sel == 1;
+          go(SC_LINK_ROLE);
+        }
+      }
+      break;
+
     case SC_LINK_ROLE:
       if (pressed & BTN_A) sel = (sel + 1) % 2;
       if (pressed & BTN_C) go(SC_HOME);
@@ -281,6 +295,12 @@ void App::update(uint32_t now, uint8_t pressed) {
         gotHello = false;
         lastRx = ms;
         battleSeed = p.random32() | 1;
+        // a fresh trade: nothing offered, nothing said yet
+        myLocked = theirLocked = tradeApplied = false;
+        myAcc = theirAcc = 0;
+        tradeDoneAt = 0;
+        memset(&myOff, 0, sizeof(myOff));
+        memset(&theirOff, 0, sizeof(theirOff));
         go(SC_LINK_WAIT);
       }
       break;
@@ -288,7 +308,9 @@ void App::update(uint32_t now, uint8_t pressed) {
     case SC_LINK_WAIT:
       linkPoll();
       if (scene != SC_LINK_WAIT) break;
-      if (host && ms - lastTx > 300) sendHello();
+      if (trading) {
+        if (ms - lastTradeTx > 250) sendTrade();  // "I'm here to trade"
+      } else if (host && ms - lastTx > 300) sendHello();
       if (pressed & BTN_C) {
         p.linkEnd();
         go(SC_HOME);
@@ -363,6 +385,77 @@ void App::update(uint32_t now, uint8_t pressed) {
         league = 0;
         cpuOk = (uint8_t)(sel + 35 > 85 ? 85 : sel + 35);  // rivals play better stage by stage
         startBattle(false, false, p.random32(), nullptr);
+      }
+      break;
+    }
+
+    case SC_TRADE: {
+      linkPoll();
+      if (scene != SC_TRADE) break;
+      if (ms - lastTradeTx > 250) sendTrade();  // keep saying where we are, packets get lost
+      bool over = tradeApplied || myAcc == 2 || theirAcc == 2;
+      if (!over && ms - lastRx > 10000) {  // nothing heard for a while
+        p.linkEnd();
+        go(SC_HOME);
+        say("LINK LOST", "NOTHING TRADED", 2000);
+        break;
+      }
+      if (myAcc == 1 && theirAcc == 1 && !tradeApplied) {
+        applyTrade();
+        tradeApplied = true;
+        tradeDoneAt = ms;
+        p.save(w);
+        tone(2100, 300);
+      }
+      if (over) {
+        if (pressed && ms - (tradeDoneAt ? tradeDoneAt : sceneAt) > 1500) {
+          p.linkEnd();
+          go(SC_HOME);
+        }
+        if (!tradeDoneAt) tradeDoneAt = ms;
+        break;
+      }
+      if (!myLocked) {  // pick what to give
+        if (pressed & BTN_A) sel = (sel + 1) % optN;
+        if (pressed & BTN_C) {
+          myAcc = 2;
+          sendTrade();
+          break;
+        }
+        if (pressed & BTN_B) {
+          memset(&myOff, 0, sizeof(myOff));
+          myOff.kind = optKind[sel];
+          myOff.id = optId[sel];
+          if (myOff.kind == TK_BEETLE) {
+            // a grown beetle travels as 20 bytes
+            const Beetle &b = w.slot[myOff.id];
+            uint32_t ageH = p.now() > b.stageAt ? (p.now() - b.stageAt) / HOUR : 0;
+            uint8_t *d = myOff.pay;
+            d[0] = b.species; d[1] = b.nameIdx; d[2] = b.hp; d[3] = b.atk; d[4] = b.def; d[5] = b.spd;
+            d[6] = b.sizeMm; d[7] = (uint8_t)elementOf(w, myOff.id); d[8] = (uint8_t)levelOf(w, myOff.id);
+            d[9] = w.ext[myOff.id].skin; d[10] = (uint8_t)(ageH > 255 ? 255 : ageH); d[11] = (uint8_t)b.injury;
+            d[12] = (uint8_t)(b.wins & 255); d[13] = (uint8_t)(b.wins >> 8);
+            d[14] = (uint8_t)(b.losses & 255); d[15] = (uint8_t)(b.losses >> 8);
+            memcpy(d + 16, w.ext2[myOff.id].equip, 4);
+          }
+          myLocked = true;
+          sel = 0;
+          sendTrade();
+        }
+      } else if (theirLocked) {  // both offers in: yes or no
+        if (pressed & BTN_A) sel = !sel;
+        if (pressed & BTN_C) sel = 1;
+        if ((pressed & BTN_B) && !myAcc) {
+          if (sel == 0 && !canTake(theirOff)) {
+            say("NO EMPTY TANK", "FREE A TANK FIRST", 2000);
+          } else {
+            myAcc = sel == 0 ? 1 : 2;
+            sendTrade();
+          }
+        }
+      } else if (pressed & BTN_C) {  // waiting for their offer: C gives up
+        myAcc = 2;
+        sendTrade();
       }
       break;
     }
@@ -672,6 +765,10 @@ void App::doMenu(MenuItem m) {
       if (m == M_STORY) {  // story stages also take a team of one to three
         go(SC_STORY);
         sel = w.storyDone < STORY_STAGES ? w.storyDone : STORY_STAGES - 1;
+        break;
+      }
+      if (m == M_LINK) {  // battle or trade: trading needs no adults
+        go(SC_LINK_MODE);
         break;
       }
       if (m == M_DUNGEON) {  // the dungeon takes a team of one to three
@@ -1159,6 +1256,124 @@ void App::sendHello() {
   linkSend(PK_HELLO, 0, d, sizeof(d));
 }
 
+// ---------------------------------------------------------------- trade
+void App::tradeOptions() {
+  optN = 0;
+  auto add = [&](uint8_t k, uint8_t id) {
+    if (optN < sizeof(optKind)) optKind[optN] = k, optId[optN++] = id;
+  };
+  add(TK_NONE, 0);  // a gift: give nothing back
+  for (int i = 0; i < IT_COUNT; i++)
+    if (w.items[i]) add(TK_ITEM, (uint8_t)i);
+  if (w.eggs) add(TK_ITEM, IT_COUNT);
+  if (w.rareEggs) add(TK_ITEM, IT_COUNT + 1);
+  for (int i = 0; i < SK_COUNT; i++)  // the four free skills can't be given away
+    if (skillOwned(w, (uint8_t)i) && !(i < SK_ST0 && ((SKILLS_FREE >> i) & 1))) add(TK_SKILL, (uint8_t)i);
+  for (int i = 0; i < SLOTS; i++)
+    if (w.slot[i].stage == ADULT && !zipped(w, i)) add(TK_BEETLE, (uint8_t)i);
+}
+
+void App::sendTrade() {
+  uint8_t d[4 + sizeof(Offer)];
+  memset(d, 0, sizeof(d));
+  d[0] = myLocked;
+  d[1] = myAcc;
+  memcpy(d + 4, &myOff, sizeof(Offer));
+  linkSend(PK_TRADE, 0, d, sizeof(d));
+  lastTradeTx = ms;
+}
+
+bool App::canTake(const Offer &o) const {
+  if (o.kind != TK_BEETLE) return true;
+  for (int i = 0; i < SLOTS; i++)
+    if (w.slot[i].stage == EMPTY) return true;
+  return myOff.kind == TK_BEETLE;  // the tank of the beetle I give becomes free
+}
+
+void App::applyTrade() {
+  // give mine first (it may free a tank), then take theirs
+  switch (myOff.kind) {
+    case TK_ITEM:
+      if (myOff.id < IT_COUNT) { if (w.items[myOff.id]) w.items[myOff.id]--; }
+      else if (myOff.id == IT_COUNT) { if (w.eggs) w.eggs--; }
+      else if (w.rareEggs) w.rareEggs--;
+      break;
+    case TK_SKILL:
+      if (myOff.id < SK_ST0) w.skillsOwned &= (uint8_t)~(1 << myOff.id);
+      else w.storyOwned &= (uint16_t)~(1 << (myOff.id - SK_ST0));
+      for (int i = 0; i < SLOTS; i++)  // anyone who used it falls back to RAM
+        for (int k = 0; k < 4; k++)
+          if (w.ext2[i].equip[k] == myOff.id) w.ext2[i].equip[k] = SK_RAM;
+      break;
+    case TK_BEETLE: {
+      int i = myOff.id % SLOTS;
+      memset(&w.slot[i], 0, sizeof(Beetle));
+      memset(&w.ext[i], 0, sizeof(w.ext[i]));
+      memset(&w.ext2[i], 0, sizeof(w.ext2[i]));
+      w.lv[i] = 0;
+      w.exp[i] = 0;
+      break;
+    }
+    default:
+      break;
+  }
+  const Offer &o = theirOff;
+  switch (o.kind) {
+    case TK_ITEM:
+      if (o.id < IT_COUNT) { if (w.items[o.id] < ITEM_MAX) w.items[o.id]++; }
+      else if (o.id == IT_COUNT) { if (w.eggs < ITEM_MAX) w.eggs++; }
+      else if (w.rareEggs < ITEM_MAX) w.rareEggs++;
+      break;
+    case TK_SKILL:
+      if (o.id < SK_ST0) w.skillsOwned |= (uint8_t)(1 << o.id);
+      else if (o.id < SK_COUNT) w.storyOwned |= (uint16_t)(1 << (o.id - SK_ST0));
+      break;
+    case TK_BEETLE: {
+      int s = -1;
+      for (int i = 0; i < SLOTS && s < 0; i++)
+        if (w.slot[i].stage == EMPTY) s = i;
+      if (s < 0) break;
+      const uint8_t *d = o.pay;
+      Beetle &b = w.slot[s];
+      memset(&b, 0, sizeof(b));
+      memset(&w.ext[s], 0, sizeof(w.ext[s]));
+      slotNew(w, s, p.random32());
+      b.stage = ADULT;
+      b.species = d[0] % SPECIES_COUNT;
+      b.nameIdx = d[1] % NAME_COUNT;
+      b.hp = d[2]; b.atk = d[3]; b.def = d[4]; b.spd = d[5]; b.sizeMm = d[6];
+      w.ext2[s].el = (uint8_t)(d[7] % EL_COUNT + 1);
+      w.lv[s] = (uint8_t)(d[8] < 1 ? 1 : d[8] > LV_MAX ? LV_MAX : d[8]);
+      w.exp[s] = 0;
+      w.ext[s].skin = d[9] % SKIN_COUNT;
+      uint32_t now = p.now();
+      b.born = b.stageAt = now - (uint32_t)d[10] * HOUR;  // it keeps its age
+      b.injury = d[11] > 100 ? 100 : d[11];
+      b.wins = (uint16_t)(d[12] | d[13] << 8);
+      b.losses = (uint16_t)(d[14] | d[15] << 8);
+      b.stamina = 3;
+      for (int k = 0; k < 4; k++) w.ext2[s].equip[k] = d[16 + k] % SK_COUNT;
+      w.idleAt[s] = w.active == s ? 0 : now;
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+void App::offerName(const Offer &o, char *out, int n) const {
+  switch (o.kind) {
+    case TK_ITEM:
+      snprintf(out, n, "%s", o.id < IT_COUNT ? ITEM_NAME[o.id] : o.id == IT_COUNT ? "BEETLE EGG" : "RARE EGG");
+      break;
+    case TK_SKILL: snprintf(out, n, "%s", skillName(0, 0, o.id, false)); break;
+    case TK_BEETLE:
+      snprintf(out, n, "%s LV.%d", SPECIES[o.pay[0] % SPECIES_COUNT].name, o.pay[8] ? o.pay[8] : 1);
+      break;
+    default: snprintf(out, n, "NOTHING (GIFT)"); break;
+  }
+}
+
 void App::linkPoll() {
   uint8_t tmp[32];
   int n;
@@ -1187,7 +1402,7 @@ void App::linkPoll() {
 }
 
 void App::onPacket(uint8_t type, uint8_t round, const uint8_t *data, uint8_t n) {
-  if (type == PK_HELLO && n == 4 + TEAM * sizeof(FighterWire)) {
+  if (type == PK_HELLO && n == 4 + TEAM * sizeof(FighterWire) && !trading) {
     FighterWire opp[TEAM];
     memcpy(opp, data + 4, sizeof(opp));
     if (scene == SC_LINK_WAIT) {
@@ -1199,6 +1414,19 @@ void App::onPacket(uint8_t type, uint8_t round, const uint8_t *data, uint8_t n) 
     } else if (scene == SC_BATTLE && !host && bt.round == 0) {
       sendHello();  // host missed our hello, say it again
     }
+  } else if (type == PK_TRADE && n == 4 + sizeof(Offer) && trading) {
+    // their whole trade state: [locked, accept, 0, 0, offer]
+    if (scene == SC_LINK_WAIT) {  // the state was cleared when we started waiting
+      go(SC_TRADE);
+      tradeOptions();
+      sendTrade();
+    }
+    if (scene != SC_TRADE) return;
+    if (data[0] && !theirLocked) {
+      memcpy(&theirOff, data + 4, sizeof(Offer));
+      theirLocked = true;
+    }
+    if (data[1] && !theirAcc) theirAcc = data[1];
   } else if (type == PK_PICK && n == 2 && scene == SC_BATTLE) {
     uint8_t want = (uint8_t)(bt.round + 1);
     if (round == want && !havePick[1 - mySide] && data[0] >= RPS_BASE && data[0] < RPS_BASE + 3) {
@@ -1497,6 +1725,14 @@ void App::draw(Gfx &g) {
       g.text(CENTER, 180, sel == 0 ? LEAGUE_NAME[lg] : "SAFE, NO RANK", sel == 0 ? C_GOLD : C_GREEN, 1, MIDDLE);
       break;
     }
+    case SC_LINK_MODE: {
+      const char *items[2] = {"BATTLE", "TRADE"};
+      drawChoice2(g, "LINK", IC_ARENA, items[0], IC_TRADE, items[1], sel);
+      g.text(CENTER, 178, sel ? "SWAP BEETLES, SKILLS, ITEMS" : "3 VS 3 WITH A FRIEND", C_DIM, 1, MIDDLE);
+      g.text(CENTER, 192, "BOTH PICK THE SAME", C_DIM, 1, MIDDLE);
+      break;
+    }
+    case SC_TRADE: drawTrade(g); break;
     case SC_LINK_ROLE: {
       const char *items[2] = {"HOST", "JOIN"};
       drawChoice2(g, "LINK", IC_HOST, items[0], IC_JOIN, items[1], sel);
@@ -2774,6 +3010,105 @@ void App::drawLoot(Gfx &g) {
     snprintf(buf, sizeof(buf), "RARE EGG NEXT %d.%d%%", rareEggRate(w) / 10, rareEggRate(w) % 10);
     g.text(CENTER, 204, buf, C_DIM, 1, MIDDLE);
   }
+}
+
+void App::drawOffer(Gfx &g, const Offer &o, int cx, int cy) const {
+  g.roundRect(cx - 44, cy - 30, 88, 60, 10, C_PANEL);
+  switch (o.kind) {
+    case TK_ITEM:
+      drawIcon(g, o.id < IT_COUNT ? ITEM_ICON[o.id] : o.id == IT_COUNT ? IC_EGG : IC_RARE_EGG, cx, cy - 4, 2);
+      break;
+    case TK_SKILL: drawIcon(g, skillIcon(o.id, 0), cx, cy - 4, 2); break;
+    case TK_BEETLE: {
+      const Species &s = SPECIES[o.pay[0] % SPECIES_COUNT];
+      int len = (int)(o.pay[6] * 62.0f / 172.0f * 0.8f);
+      drawSidePose(g, o.pay[0] % SPECIES_COUNT, o.pay[6] ? o.pay[6] : s.mmMax, cx + len / 2, cy + 8, 0.8f, 0, false, 0, 0);
+      break;
+    }
+    default: g.text(cx, cy - 8, "-", C_DIM, 2, MIDDLE); break;
+  }
+  char buf[24];
+  offerName(o, buf, sizeof(buf));
+  g.text(cx, cy + 18, buf, C_TEXT, 1, MIDDLE);
+}
+
+void App::drawTrade(Gfx &g) {
+  frame(g, C_BG);
+  drawIcon(g, IC_TRADE, CENTER - 40, 26, 1);
+  g.text(CENTER + 8, 20, "TRADE", C_GOLD, 2, MIDDLE);
+  char buf[28];
+  if (tradeApplied || myAcc == 2 || theirAcc == 2) {
+    bool ok = tradeApplied;
+    g.text(CENTER, 56, ok ? "TRADED!" : "NO TRADE", ok ? C_GOLD : C_RED, 2, MIDDLE);
+    if (ok) {
+      g.text(CENTER - 50, 80, "GAVE", C_DIM, 1, MIDDLE);
+      g.text(CENTER + 50, 80, "GOT", C_DIM, 1, MIDDLE);
+      drawOffer(g, myOff, CENTER - 50, 122);
+      drawOffer(g, theirOff, CENTER + 50, 122);
+    } else {
+      g.text(CENTER, 110, myAcc == 2 ? "YOU SAID NO" : "YOUR FRIEND SAID NO", C_TEXT, 1, MIDDLE);
+      g.text(CENTER, 126, "NOTHING CHANGED", C_DIM, 1, MIDDLE);
+    }
+    g.text(CENTER, 200, "ANY BUTTON", C_DIM, 1, MIDDLE);
+    return;
+  }
+  if (!myLocked) {  // pick what to give
+    g.text(CENTER, 48, "WHAT WILL YOU GIVE?", C_TEXT, 1, MIDDLE);
+    Offer o;
+    memset(&o, 0, sizeof(o));
+    o.kind = optKind[sel % optN];
+    o.id = optId[sel % optN];
+    if (o.kind == TK_BEETLE) {  // a preview of the beetle
+      const Beetle &b = w.slot[o.id];
+      o.pay[0] = b.species;
+      o.pay[6] = b.sizeMm;
+      o.pay[8] = (uint8_t)levelOf(w, o.id);
+    }
+    drawOffer(g, o, CENTER, 108);
+    if (o.kind == TK_ITEM) {
+      int have = o.id < IT_COUNT ? w.items[o.id] : o.id == IT_COUNT ? w.eggs : w.rareEggs;
+      snprintf(buf, sizeof(buf), "YOU HAVE %d", have);
+      g.text(CENTER, 146, buf, C_DIM, 1, MIDDLE);
+    } else if (o.kind == TK_SKILL) {
+      g.text(CENTER, 146, "YOU WILL LOSE IT", C_RED, 1, MIDDLE);
+    } else if (o.kind == TK_BEETLE) {
+      g.text(CENTER, 146, "IT MOVES TO THEIR TANK", C_RED, 1, MIDDLE);
+    }
+    snprintf(buf, sizeof(buf), "%d / %d", sel % optN + 1, optN);
+    g.text(CENTER, 166, buf, C_GOLD, 1, MIDDLE);
+    g.text(CENTER, 200, "A:NEXT B:OFFER C:QUIT", C_DIM, 1, MIDDLE);
+    return;
+  }
+  // both offers side by side
+  g.text(CENTER - 50, 46, "YOU GIVE", C_DIM, 1, MIDDLE);
+  g.text(CENTER + 50, 46, "YOU GET", C_DIM, 1, MIDDLE);
+  drawOffer(g, myOff, CENTER - 50, 90);
+  if (theirLocked) drawOffer(g, theirOff, CENTER + 50, 90);
+  else {
+    g.roundRect(CENTER + 6, 60, 88, 60, 10, C_PANEL);
+    int dots = (int)(ms / 400 % 4);
+    for (int i = 0; i < 3; i++) g.fillCircle(CENTER + 36 + i * 14, 90, 3, i < dots ? C_GOLD : C_DIM);
+  }
+  if (!theirLocked) {
+    g.text(CENTER, 150, "WAITING FOR THEIR OFFER", C_DIM, 1, MIDDLE);
+    g.text(CENTER, 200, "C:QUIT", C_DIM, 1, MIDDLE);
+    return;
+  }
+  if (myAcc == 1) {
+    g.text(CENTER, 150, "YOU SAID YES", C_GREEN, 1, MIDDLE);
+    g.text(CENTER, 166, "WAITING FOR THEM", C_DIM, 1, MIDDLE);
+    return;
+  }
+  const char *yn[2] = {"YES, TRADE", "NO"};
+  for (int i = 0; i < 2; i++) {
+    int x = CENTER - 44 + i * 88;
+    if (sel == i) g.roundRect(x - 40, 136, 80, 24, 8, C_GOLD);
+    g.roundRect(x - 38, 138, 76, 20, 7, C_PANEL);
+    g.text(x, 144, yn[i], sel == i ? C_GOLD : C_TEXT, 1, MIDDLE);
+  }
+  if (theirAcc == 1) g.text(CENTER, 170, "THEY SAID YES", C_GREEN, 1, MIDDLE);
+  if (!canTake(theirOff)) g.text(CENTER, 184, "NO EMPTY TANK FOR IT", C_RED, 1, MIDDLE);
+  g.text(CENTER, 200, "A:SWITCH B:OK", C_DIM, 1, MIDDLE);
 }
 
 void App::drawStory(Gfx &g) {
