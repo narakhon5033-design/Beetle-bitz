@@ -298,6 +298,11 @@ void App::update(uint32_t now, uint8_t pressed) {
         // a fresh trade: nothing offered, nothing said yet
         myLocked = theirLocked = tradeApplied = false;
         myAcc = theirAcc = 0;
+        tradeMode = 1;
+        roomSel = emoSel = 0;
+        myVer = theirVer = myAckVer = theirAckVer = 0;
+        myEmo = myEmoSeq = theirEmo = theirEmoSeq = 0;
+        offerChangedAt = myEmoAt = theirEmoAt = 0;
         tradeDoneAt = 0;
         memset(&myOff, 0, sizeof(myOff));
         memset(&theirOff, 0, sizeof(theirOff));
@@ -400,7 +405,8 @@ void App::update(uint32_t now, uint8_t pressed) {
         say("LINK LOST", "NOTHING TRADED", 2000);
         break;
       }
-      if (myAcc == 1 && theirAcc == 1 && !tradeApplied) {
+      // both said OK to the very same pair of offers: swap
+      if (myAcc == 1 && theirAcc == 1 && myAckVer == theirVer && theirAckVer == myVer && !tradeApplied) {
         applyTrade();
         tradeApplied = true;
         tradeDoneAt = ms;
@@ -415,13 +421,9 @@ void App::update(uint32_t now, uint8_t pressed) {
         if (!tradeDoneAt) tradeDoneAt = ms;
         break;
       }
-      if (!myLocked) {  // pick what to give
+      if (tradeMode == 1) {  // pick what to give
         if (pressed & BTN_A) sel = (sel + 1) % optN;
-        if (pressed & BTN_C) {
-          myAcc = 2;
-          sendTrade();
-          break;
-        }
+        if (pressed & BTN_C) tradeMode = 0;
         if (pressed & BTN_B) {
           memset(&myOff, 0, sizeof(myOff));
           myOff.kind = optKind[sel];
@@ -439,23 +441,48 @@ void App::update(uint32_t now, uint8_t pressed) {
             memcpy(d + 16, w.ext2[myOff.id].equip, 4);
           }
           myLocked = true;
-          sel = 0;
+          myVer = (uint8_t)(myVer % 250 + 1);  // a new offer: everyone looks again
+          myAcc = 0;
+          offerChangedAt = ms;
+          tradeMode = 0;
+          roomSel = 1;
           sendTrade();
         }
-      } else if (theirLocked) {  // both offers in: yes or no
-        if (pressed & BTN_A) sel = !sel;
-        if (pressed & BTN_C) sel = 1;
-        if ((pressed & BTN_B) && !myAcc) {
-          if (sel == 0 && !canTake(theirOff)) {
-            say("NO EMPTY TANK", "FREE A TANK FIRST", 2000);
+      } else if (tradeMode == 2) {  // chat: four faces
+        if (pressed & BTN_A) emoSel = (emoSel + 1) % 4;
+        if (pressed & BTN_C) tradeMode = 0;
+        if ((pressed & BTN_B) && ms - myEmoAt > 800) {
+          myEmo = (uint8_t)(emoSel + 1);
+          myEmoSeq++;
+          myEmoAt = ms;
+          tradeMode = 0;
+          sendTrade();
+        }
+      } else {  // the room: CHANGE  CHAT  OK  QUIT
+        if (pressed & BTN_A) roomSel = (roomSel + 1) % 4;
+        if (pressed & BTN_C) roomSel = 3;
+        if (pressed & BTN_B) {
+          if (roomSel == 0) {
+            if (myAcc == 1) say("YOU SAID OK", "WAIT FOR THEM", 1500);
+            else tradeMode = 1;
+          } else if (roomSel == 1) {
+            tradeMode = 2;
+          } else if (roomSel == 2) {
+            if (myAcc == 1) {
+            } else if (!myLocked || !theirLocked) say("NO OFFER YET", "", 1200);
+            else if (tradeWait() > 0) say("LOOK FIRST", "", 1000);
+            else if (!canTake(theirOff)) say("NO EMPTY TANK", "FREE A TANK FIRST", 2000);
+            else {
+              myAcc = 1;
+              myAckVer = theirVer;
+              tone(1600, 80);
+              sendTrade();
+            }
           } else {
-            myAcc = sel == 0 ? 1 : 2;
+            myAcc = 2;
             sendTrade();
           }
         }
-      } else if (pressed & BTN_C) {  // waiting for their offer: C gives up
-        myAcc = 2;
-        sendTrade();
       }
       break;
     }
@@ -1274,13 +1301,22 @@ void App::tradeOptions() {
 }
 
 void App::sendTrade() {
-  uint8_t d[4 + sizeof(Offer)];
+  uint8_t d[8 + sizeof(Offer)];
   memset(d, 0, sizeof(d));
   d[0] = myLocked;
   d[1] = myAcc;
-  memcpy(d + 4, &myOff, sizeof(Offer));
+  d[2] = myVer;
+  d[3] = myAckVer;
+  d[4] = myEmo;
+  d[5] = myEmoSeq;
+  memcpy(d + 8, &myOff, sizeof(Offer));
   linkSend(PK_TRADE, 0, d, sizeof(d));
   lastTradeTx = ms;
+}
+
+int App::tradeWait() const {
+  uint32_t dt = ms - offerChangedAt;
+  return dt >= 5000 ? 0 : (int)((5000 - dt + 999) / 1000);
 }
 
 bool App::canTake(const Offer &o) const {
@@ -1414,19 +1450,29 @@ void App::onPacket(uint8_t type, uint8_t round, const uint8_t *data, uint8_t n) 
     } else if (scene == SC_BATTLE && !host && bt.round == 0) {
       sendHello();  // host missed our hello, say it again
     }
-  } else if (type == PK_TRADE && n == 4 + sizeof(Offer) && trading) {
-    // their whole trade state: [locked, accept, 0, 0, offer]
+  } else if (type == PK_TRADE && n == 8 + sizeof(Offer) && trading) {
+    // their whole trade state: [offered, accept, version, ok'd version, emote, emote no., 0, 0, offer]
     if (scene == SC_LINK_WAIT) {  // the state was cleared when we started waiting
       go(SC_TRADE);
       tradeOptions();
       sendTrade();
     }
     if (scene != SC_TRADE) return;
-    if (data[0] && !theirLocked) {
-      memcpy(&theirOff, data + 4, sizeof(Offer));
+    if (data[0] && (!theirLocked || data[2] != theirVer)) {  // a new or changed offer
+      memcpy(&theirOff, data + 8, sizeof(Offer));
       theirLocked = true;
+      theirVer = data[2];
+      offerChangedAt = ms;
+      if (myAcc == 1) myAcc = 0;  // look again before saying OK
     }
-    if (data[1] && !theirAcc) theirAcc = data[1];
+    if (theirAcc != 2) theirAcc = data[1];
+    theirAckVer = data[3];
+    if (data[5] != theirEmoSeq) {
+      theirEmoSeq = data[5];
+      theirEmo = data[4];
+      theirEmoAt = ms;
+      tone(1300, 60);
+    }
   } else if (type == PK_PICK && n == 2 && scene == SC_BATTLE) {
     uint8_t want = (uint8_t)(bt.round + 1);
     if (round == want && !havePick[1 - mySide] && data[0] >= RPS_BASE && data[0] < RPS_BASE + 3) {
@@ -1445,6 +1491,30 @@ void App::onPacket(uint8_t type, uint8_t round, const uint8_t *data, uint8_t n) 
 }
 
 // ---------------------------------------------------------------- drawing
+// Time of day from the device clock: 0 = day, 1 = evening, 2 = night.
+// Every scenery sky is tinted by it.
+static uint8_t g_tod = 0;
+static uint8_t timeOfDay(uint32_t t) {
+  if (!clockSet(t)) return 0;
+  int h = (int)((t % 86400) / 3600);
+  return h >= 5 && h < 16 ? 0 : h >= 16 && h < 19 ? 1 : 2;
+}
+static uint16_t tod(uint16_t c) {
+  if (g_tod == 1) return mix565(c, rgb565(0xff, 0x96, 0x5a), 0.45f);
+  if (g_tod == 2) return mix565(c, rgb565(0x3c, 0x4c, 0x8c), 0.5f);
+  return c;
+}
+// Night sky extras: a few stars (above y1) and a moon.
+static void nightSky(Gfx &g, int y1, uint32_t t) {
+  if (g_tod != 2) return;
+  for (int i = 0; i < 12; i++) {
+    int x = 40 + (i * 67) % 160, y = 14 + (i * 29) % (y1 > 40 ? y1 - 24 : 16);
+    bool tw = ((t / 500) + i) % 5 == 0;
+    g.fillRect(x, y, tw ? 3 : 2, tw ? 3 : 2, C_WHITE);
+  }
+  g.fillCircle(176, 34, 9, rgb565(0xff, 0xf6, 0xd0));
+}
+
 static void frame(Gfx &g, uint16_t bg) {
   g.fill(C_BLACK);
   g.fillCircle(CENTER, CENTER, 119, bg);
@@ -1496,7 +1566,7 @@ static void drawHomeScene(Gfx &g, int c, int gy, uint32_t t) {
   auto sky = [&](uint16_t col) {
     for (int y = 1; y < gy; y++) {
       int dx = (int)sqrtf((float)(119 * 119 - (y - CENTER) * (y - CENTER)));
-      g.hline(CENTER - dx, y, dx * 2, col);
+      g.hline(CENTER - dx, y, dx * 2, tod(col));
     }
   };
   switch (c) {
@@ -1514,7 +1584,7 @@ static void drawHomeScene(Gfx &g, int c, int gy, uint32_t t) {
     }
     case 2: {  // RIVER BANK
       sky(rgb565(0xd4, 0xee, 0xfa));
-      g.fillCircle(56, 40, 14, rgb565(0xff, 0xf6, 0xc8));
+      if (g_tod != 2) g.fillCircle(56, 40, 14, tod(rgb565(0xff, 0xf6, 0xc8)));
       g.fillRect(0, gy - 16, SCREEN, 16, rgb565(0xa8, 0xd8, 0xf2));
       for (int i = 0; i < 6; i++) {
         int x = (int)((i * 43 + t / 50) % 250) - 5;
@@ -1570,6 +1640,7 @@ static void drawHomeScene(Gfx &g, int c, int gy, uint32_t t) {
     default:
       return;
   }
+  if (c != 5) nightSky(g, gy, t);
   maskRound(g, 0, gy);
 }
 
@@ -1611,6 +1682,7 @@ void App::drawChoice2(Gfx &g, const char *title, uint8_t icon0, const char *labe
 void App::draw(Gfx &g) {
   // the active beetle wears its skin everywhere except fights and the picker
   setSkin(scene == SC_BATTLE || scene == SC_NEW ? 0 : w.ext[w.active].skin);
+  g_tod = timeOfDay(p.now());
   switch (scene) {
     case SC_PLAY: {
       drawChoice2(g, "PLAY", IC_GAME, "GAME", IC_BAG, "BAG", sel);
@@ -1858,17 +1930,22 @@ static void drawGrave(Gfx &g, const Beetle &b, int frameN) {
   g.text(CENTER + 26, y - 5, "C", C_INK, 2, MIDDLE);
 }
 
-// The element aura: soft rings of the element's colour that breathe in and out.
-static void aura(Gfx &g, int cx, int cy, int rx, int ry, uint8_t el, uint16_t bg, uint32_t t) {
+// The element aura: a soft, see-through glow on the ground under the beetle
+// only, like light from its element. gy is the ground line, hw the half
+// width. Rows above the ground (up) blend with bgTop, rows below with bg.
+static void aura(Gfx &g, int cx, int gy, int hw, uint8_t el, uint16_t bgTop, uint16_t bg, int up, uint32_t t) {
   uint16_t c = EL_COLOR[el % EL_COUNT];
-  int p = (int)(3 + 3 * sinf(t / 260.0f));
-  g.fillEllipse(cx, cy, rx + 8 + p, ry + 7 + p, mix565(bg, c, 0.3f));
-  g.fillEllipse(cx, cy, rx + 3 + p / 2, ry + 3 + p / 2, mix565(bg, c, 0.55f));
-  // sparks for the lively elements
-  if (el == THUNDER || el == LIGHT || el == FIRE) {
-    for (int i = 0; i < 4; i++) {
-      float a = t / 400.0f + i * 1.57f;
-      g.fillRect(cx + (int)(cosf(a) * (rx + 10)), cy + (int)(sinf(a) * (ry + 8)), 2, 2, c);
+  float p = 0.9f + 0.1f * sinf(t / 300.0f);
+  int ry = hw / 4 < 4 ? 4 : hw / 4;
+  for (int y = gy - up; y <= gy + ry; y++) {
+    float f = (float)(y - gy) / ry;
+    if (f * f >= 1) continue;
+    float half = hw * p * sqrtf(1 - f * f);
+    uint16_t b = y < gy ? bgTop : bg;
+    static const float W[3] = {1.0f, 0.68f, 0.36f}, A[3] = {0.22f, 0.38f, 0.55f};
+    for (int k = 0; k < 3; k++) {
+      int h = (int)(half * W[k]);
+      if (h > 0) g.hline(cx - h, y, h * 2, mix565(b, c, A[k]));
     }
   }
 }
@@ -1928,11 +2005,13 @@ void App::drawDisaster(Gfx &g, uint8_t dis) {
 void App::drawHome(Gfx &g) {
   Beetle &b = cur();
   int frameN = (ms / 500) & 1;
-  frame(g, C_LEAF);
+  g_tod = timeOfDay(p.now());
+  frame(g, tod(C_LEAF));
   // Side view into the tank: soil cross-section below, air above.
   bool inSoil = b.stage == LARVA || b.stage == PUPA || b.stage == EGG;
   int soilY = inSoil ? 104 : 172;
   if (w.homeBg && sceneOpen(w, w.homeBg)) drawHomeScene(g, w.homeBg % 6, soilY, zipped(w, w.active) ? 0 : ms);
+  else nightSky(g, soilY, ms);
   // Soil colour shows the moisture in three steps: wet = dark, dry = light.
   static const uint16_t SOIL_COL[3] = {rgb565(0xa8, 0x84, 0x56), rgb565(0x7a, 0x52, 0x2c), rgb565(0x4a, 0x2e, 0x16)};
   static const uint16_t SOIL_TOP[3] = {rgb565(0xc4, 0xa0, 0x70), rgb565(0x96, 0x6a, 0x3c), rgb565(0x66, 0x44, 0x24)};
@@ -2015,7 +2094,7 @@ void App::drawHome(Gfx &g) {
       k += (float)(ms % 1000) / 1000.0f / EGG_HATCH_S;
       if (k > 1) k = 1;
       g.fillEllipse(CENTER, 166, 30, 22, cell);
-      aura(g, CENTER, 164, 14, 18, elementOf(w, w.active), cell, ms);
+      aura(g, CENTER, 180, 18, elementOf(w, w.active), cell, cell, 2, ms);
       drawEgg(g, CENTER, 164, 16, elementOf(w, w.active), k, ms);
     } else if (b.stage == LARVA) {
       // the larva rests in its chamber, then now and then digs to a new spot
@@ -2037,11 +2116,11 @@ void App::drawHome(Gfx &g) {
       if (moving) crx = crx * 3 / 4, cry = cry * 3 / 4;
       g.fillEllipse(x, y, crx, cry, cell);
       int wig = box ? 0 : moving ? (int)((t0 / 150) & 1) : frameN;
-      aura(g, x, y, lr, lr * 3 / 4, elementOf(w, w.active), cell, t0);
+      aura(g, x, y + lr * 3 / 5, lr + 4, elementOf(w, w.active), cell, cell, 2, t0);
       drawBeetle(g, b, x, y, 2, wig);
     } else {
       g.fillEllipse(CENTER, 160, 46, 30, cell);
-      aura(g, CENTER, 162, 30, 14, elementOf(w, w.active), cell, t0);
+      aura(g, CENTER, 176, 32, elementOf(w, w.active), cell, cell, 2, t0);
       drawSidePose(g, b.species, b.sizeMm ? b.sizeMm : 0, CENTER + 36, 176, 1.5f, 0, false, 0, 0, SPR_PUPA);
     }
   } else {
@@ -2070,8 +2149,8 @@ void App::drawHome(Gfx &g) {
     if (!dead) {  // the element aura around the adult
       float len = b.sizeMm * 62.0f / 172.0f * 1.6f;
       int dir = left ? -1 : 1;
-      aura(g, tip - dir * (int)(len * 0.5f), 150 - (int)(len * 0.2f), (int)(len * 0.55f), (int)(len * 0.28f),
-           elementOf(w, w.active), C_LEAF, box ? 0 : ms);
+      aura(g, tip - dir * (int)(len * 0.45f), 150, (int)(len * 0.5f), elementOf(w, w.active), barkHi, bark, 0,
+           box ? 0 : ms);
     }
     drawSidePose(g, b.species, b.sizeMm, tip, 150, 1.6f, walkFrame, left, 0, 0, dead ? SPR_DEAD : SPR_OK);
   }
@@ -2106,7 +2185,7 @@ void App::drawHome(Gfx &g) {
     }
     char pb[8];
     snprintf(pb, sizeof(pb), "%d%%", (int)(v * 100));
-    int gy = box ? 66 : 64;
+    int gy = box ? 82 : 80;
     g.text(CENTER - 44, gy, b.stage == LARVA ? "GROW" : "HATCH", C_INK, 1, RIGHT);
     g.roundRect(CENTER - 39, gy - 2, 82, 11, 4, C_INK);
     g.bar(CENTER - 38, gy - 1, 80, 9, v, box ? rgb565(0x9c, 0xd8, 0xf0) : C_GOLD, rgb565(0xe8, 0xf2, 0xd8));
@@ -2136,6 +2215,11 @@ void App::drawHome(Gfx &g) {
     else if (b.stage == ADULT) snprintf(buf, sizeof(buf), "%s LV.%d", NAMES[b.nameIdx], levelOf(w, w.active));
     else snprintf(buf, sizeof(buf), "%s %s", NAMES[b.nameIdx], STAGE_NAME[b.stage]);
     g.text(CENTER, 50, buf, C_INK, 1, MIDDLE);
+    // species and element under the name
+    const char *sn = SPECIES[b.species % SPECIES_COUNT].name;
+    int tw = Gfx::textWidth(sn, 1), x0 = CENTER - (tw + 18) / 2;
+    drawIcon(g, elementIcon(elementOf(w, w.active)), x0 + 7, 65, 1);
+    g.text(x0 + 18, 62, sn, C_INK, 1, LEFT);
   }
   // alerts
   uint8_t a = alertsFor(b);
@@ -2174,7 +2258,7 @@ void App::drawHome(Gfx &g) {
     // the one you are on lights up, its neighbours are half lit
     for (int i = 0; i < M_COUNT; i++) {
       float ang = (100 + i * (160.0f / (M_COUNT - 1))) * 3.14159f / 180;
-      int x = CENTER + (int)(sinf(ang) * 104), y = CENTER - (int)(cosf(ang) * 104);
+      int x = CENTER - (int)(sinf(ang) * 104), y = CENTER - (int)(cosf(ang) * 104);  // left to right
       int d = i > menu ? i - menu : menu - i;
       bool on = d == 0;
       g.fillCircle(x, y, on ? 12 : 10, on ? C_GOLD : C_PANEL);
@@ -2399,7 +2483,7 @@ static void drawLog(Gfx &g, int top, uint16_t ground = rgb565(0x5a, 0x7a, 0x3c),
 static uint16_t drawChapterBg(Gfx &g, int ch, int LOG, uint32_t ms) {
   switch (ch) {
     case 0: {  // MOSSY WOOD: dark trunks, moss and toadstools
-      uint16_t sky = rgb565(0x5e, 0x9a, 0x52);
+      uint16_t sky = tod(rgb565(0x5e, 0x9a, 0x52));
       frame(g, sky);
       static const int16_t TR[4][2] = {{22, 16}, {84, 12}, {150, 18}, {214, 14}};
       for (auto &t : TR) g.fillRect(t[0] - t[1] / 2, 0, t[1], LOG, rgb565(0x3a, 0x2a, 0x1a));
@@ -2417,7 +2501,7 @@ static uint16_t drawChapterBg(Gfx &g, int ch, int LOG, uint32_t ms) {
       return sky;
     }
     case 1: {  // RIVER BANK: sky, a flowing river behind the log, reeds
-      uint16_t sky = rgb565(0x9c, 0xd4, 0xf0);
+      uint16_t sky = tod(rgb565(0x9c, 0xd4, 0xf0));
       frame(g, sky);
       g.fillCircle(60, 40, 18, rgb565(0xf8, 0xf0, 0xc0));
       g.fillRect(0, 96, SCREEN, LOG - 96, rgb565(0x3a, 0x8a, 0xc8));
@@ -2434,7 +2518,7 @@ static uint16_t drawChapterBg(Gfx &g, int ch, int LOG, uint32_t ms) {
       return sky;
     }
     case 2: {  // FIRE HILL: a red sky, a smoking volcano, embers
-      uint16_t sky = rgb565(0xe0, 0x7a, 0x44);
+      uint16_t sky = tod(rgb565(0xe0, 0x7a, 0x44));
       frame(g, sky);
       for (int y = 0; y < 60; y += 6) g.fillRect(0, y, SCREEN, 6, mix565(rgb565(0x8a, 0x2a, 0x30), sky, y / 60.0f));
       for (int y = 52; y < LOG; y++) {  // the volcano
@@ -2454,7 +2538,7 @@ static uint16_t drawChapterBg(Gfx &g, int ch, int LOG, uint32_t ms) {
       return sky;
     }
     case 3: {  // SKY TREE: high up, clouds drift under and around the branch
-      uint16_t sky = rgb565(0x7c, 0xc4, 0xff);
+      uint16_t sky = tod(rgb565(0x7c, 0xc4, 0xff));
       frame(g, sky);
       for (int i = 0; i < 5; i++) {
         int x = (int)((i * 61 + ms / 60) % 300) - 30, y = 50 + (i * 23) % 60;
@@ -2468,7 +2552,7 @@ static uint16_t drawChapterBg(Gfx &g, int ch, int LOG, uint32_t ms) {
       return sky;
     }
     default: {  // KING'S LOG: night, stars and the moon, a golden log
-      uint16_t sky = rgb565(0x2a, 0x22, 0x4a);
+      uint16_t sky = tod(rgb565(0x2a, 0x22, 0x4a));
       frame(g, sky);
       for (int i = 0; i < 24; i++) {
         int x = 20 + (i * 71) % 200, y = 20 + (i * 37) % 110;
@@ -2521,11 +2605,14 @@ void App::drawBattle(Gfx &g) {
     if (mm > bigMm) bigMm = mm;
   }
   float ZOOM = 100.0f / (bigMm * 62.0f / 172.0f);
+  g_tod = timeOfDay(p.now());
   if (ZOOM > 2.2f) ZOOM = 2.2f;
   if (story >= 0) {
     drawChapterBg(g, story / 10, LOG, ms);  // each story chapter has its own scenery
+    if (story / 10 < 4) nightSky(g, 90, ms);
   } else {
-    frame(g, C_LEAF);
+    frame(g, tod(C_LEAF));
+    nightSky(g, 90, ms);
     // leafy background
     static const int16_t bush[][3] = {{30, 110, 22}, {70, 100, 18}, {120, 96, 24}, {170, 102, 20}, {212, 112, 22}};
     for (auto &b : bush) g.fillCircle(b[0], b[1], b[2], C_LEAF2);
@@ -2619,11 +2706,15 @@ void App::drawBattle(Gfx &g) {
 
   maskRound(g, 0, SCREEN);  // the scenery stays inside the round screen
   // top panel: names, HP, team dots
-  g.roundRect(40, 16, 160, 40, 10, C_PANEL);
-  g.text(48, 21, NAMES[me.nameIdx], C_GOLD, 1, LEFT);
-  if (me.injury >= 25) drawIcon(g, IC_HURT, 50 + Gfx::textWidth(NAMES[me.nameIdx], 1) + 8, 24, 1);  // came in hurt
-  const char *enName = dungeon || (story >= 0 && storyBoss(story)) ? "BOSS" : NAMES[en.nameIdx];
+  // in a fight a beetle shows its species and element, not its pet name
+  g.roundRect(40, 16, 160, 46, 10, C_PANEL);
+  const char *meName = SPECIES[me.species % SPECIES_COUNT].name, *enName = SPECIES[en.species % SPECIES_COUNT].name;
+  g.text(48, 21, meName, C_GOLD, 1, LEFT);
   g.text(192 - Gfx::textWidth(enName, 1), 21, enName, C_RED, 1, LEFT);
+  drawIcon(g, elementIcon(me.el), 84, 48, 1);
+  drawIcon(g, elementIcon(en.el), 156, 48, 1);
+  if (me.injury >= 25) drawIcon(g, IC_HURT, 104, 48, 1);  // came in hurt
+  if (dungeon || (story >= 0 && storyBoss(story))) drawIcon(g, IC_BOSS, 136, 48, 1);
   auto hp = [&](int side, const Fighter &ft, int x) {
     int idx = (int)(&ft - &bt.t[side][0]);
     int v = shownHp(side, idx);
@@ -2633,8 +2724,8 @@ void App::drawBattle(Gfx &g) {
   hp(opp, en, 122);
   for (int i = 0; i < TEAM; i++) {
     const Fighter &a = bt.t[mySide][i], &b = bt.t[opp][i];
-    g.fillCircle(52 + i * 8, 46, 2, a.hp > 0 ? EL_COLOR[a.el] : C_BG);
-    g.fillCircle(188 - i * 8, 46, 2, b.hp > 0 ? EL_COLOR[b.el] : C_BG);
+    g.fillCircle(52 + i * 8, 48, 2, a.hp > 0 ? EL_COLOR[a.el] : C_BG);
+    g.fillCircle(188 - i * 8, 48, 2, b.hp > 0 ? EL_COLOR[b.el] : C_BG);
   }
 
   // bottom panel: this round's challenge, then the move name
@@ -2953,7 +3044,7 @@ void App::drawDungeon(Gfx &g) {
   int len = (int)(s.mmMax * 62.0f / 172.0f * 1.5f);
   g.roundRect(28, 54, 184, 76, 12, rgb565(0x3a, 0x32, 0x44));
   g.fillRect(36, 118, 168, 4, rgb565(0x5a, 0x50, 0x66));
-  aura(g, CENTER, 98, len / 2 + 4, 18, el, rgb565(0x3a, 0x32, 0x44), ms);
+  aura(g, CENTER, 119, len / 2 + 4, el, rgb565(0x5a, 0x50, 0x66), rgb565(0x3a, 0x32, 0x44), 0, ms);
   drawSidePose(g, sp, s.mmMax, CENTER + len / 2, 118, 1.5f, (ms / 400) & 1, false, 0, 0);
   drawIcon(g, IC_BOSS, 46, 68, 1);
   g.roundRect(CENTER - 44, 134, 88, 16, 6, EL_COLOR[el]);
@@ -3012,6 +3103,43 @@ void App::drawLoot(Gfx &g) {
   }
 }
 
+// Trade chat: four faces anyone can read. 0 happy, 1 not happy, 2 sorry, 3 thanks.
+static const char *const EMOTE_NAME[4] = {"GOOD", "NO", "SORRY", "THANKS"};
+static void drawEmote(Gfx &g, uint8_t e, int cx, int cy, bool bubble) {
+  static const uint16_t COL[4] = {rgb565(0xff, 0xd8, 0x40), rgb565(0xff, 0x8a, 0x6a), rgb565(0x9c, 0xc8, 0xff),
+                                  rgb565(0xff, 0xa8, 0xc8)};
+  if (bubble) {  // a speech bubble round the face
+    g.fillCircle(cx, cy, 16, C_WHITE);
+    g.fillRect(cx - 2, cy + 12, 6, 8, C_WHITE);
+  }
+  g.fillCircle(cx, cy, 11, C_INK);
+  g.fillCircle(cx, cy, 10, COL[e & 3]);
+  if (e == 2) {  // sorry: closed eyes, a sweat drop
+    g.hline(cx - 6, cy - 2, 4, C_INK);
+    g.hline(cx + 2, cy - 2, 4, C_INK);
+    g.fillCircle(cx + 9, cy - 6, 2, rgb565(0x3a, 0x8a, 0xe0));
+  } else {
+    g.fillRect(cx - 5, cy - 4, 2, 3, C_INK);
+    g.fillRect(cx + 3, cy - 4, 2, 3, C_INK);
+  }
+  if (e == 0 || e == 3) {  // smile
+    g.hline(cx - 5, cy + 3, 10, C_INK);
+    g.hline(cx - 4, cy + 4, 8, C_INK);
+    g.hline(cx - 2, cy + 5, 4, C_INK);
+  } else if (e == 1) {  // frown
+    g.hline(cx - 2, cy + 3, 4, C_INK);
+    g.hline(cx - 4, cy + 4, 8, C_INK);
+    g.hline(cx - 5, cy + 5, 10, C_INK);
+  } else {  // a small o
+    g.fillRect(cx - 1, cy + 3, 3, 3, C_INK);
+  }
+  if (e == 3) {  // thanks: a little heart
+    g.fillCircle(cx + 7, cy - 9, 2, C_RED);
+    g.fillCircle(cx + 10, cy - 9, 2, C_RED);
+    g.fillRect(cx + 7, cy - 8, 4, 3, C_RED);
+  }
+}
+
 void App::drawOffer(Gfx &g, const Offer &o, int cx, int cy) const {
   g.roundRect(cx - 44, cy - 30, 88, 60, 10, C_PANEL);
   switch (o.kind) {
@@ -3046,13 +3174,13 @@ void App::drawTrade(Gfx &g) {
       drawOffer(g, myOff, CENTER - 50, 122);
       drawOffer(g, theirOff, CENTER + 50, 122);
     } else {
-      g.text(CENTER, 110, myAcc == 2 ? "YOU SAID NO" : "YOUR FRIEND SAID NO", C_TEXT, 1, MIDDLE);
+      g.text(CENTER, 110, myAcc == 2 ? "YOU LEFT THE ROOM" : "YOUR FRIEND LEFT", C_TEXT, 1, MIDDLE);
       g.text(CENTER, 126, "NOTHING CHANGED", C_DIM, 1, MIDDLE);
     }
     g.text(CENTER, 200, "ANY BUTTON", C_DIM, 1, MIDDLE);
     return;
   }
-  if (!myLocked) {  // pick what to give
+  if (tradeMode == 1) {  // pick what to give
     g.text(CENTER, 48, "WHAT WILL YOU GIVE?", C_TEXT, 1, MIDDLE);
     Offer o;
     memset(&o, 0, sizeof(o));
@@ -3076,39 +3204,72 @@ void App::drawTrade(Gfx &g) {
     }
     snprintf(buf, sizeof(buf), "%d / %d", sel % optN + 1, optN);
     g.text(CENTER, 166, buf, C_GOLD, 1, MIDDLE);
-    g.text(CENTER, 200, "A:NEXT B:OFFER C:QUIT", C_DIM, 1, MIDDLE);
+    g.text(CENTER, 200, "A:NEXT B:OFFER C:BACK", C_DIM, 1, MIDDLE);
     return;
   }
-  // both offers side by side
-  g.text(CENTER - 50, 46, "YOU GIVE", C_DIM, 1, MIDDLE);
-  g.text(CENTER + 50, 46, "YOU GET", C_DIM, 1, MIDDLE);
-  drawOffer(g, myOff, CENTER - 50, 90);
-  if (theirLocked) drawOffer(g, theirOff, CENTER + 50, 90);
-  else {
-    g.roundRect(CENTER + 6, 60, 88, 60, 10, C_PANEL);
+  // the room: both offers side by side, each side's OK and last emote
+  g.text(CENTER - 50, 44, "YOU GIVE", C_DIM, 1, MIDDLE);
+  g.text(CENTER + 50, 44, "YOU GET", C_DIM, 1, MIDDLE);
+  auto waiting = [&](int cx) {
+    g.roundRect(cx - 44, 56, 88, 60, 10, C_PANEL);
     int dots = (int)(ms / 400 % 4);
-    for (int i = 0; i < 3; i++) g.fillCircle(CENTER + 36 + i * 14, 90, 3, i < dots ? C_GOLD : C_DIM);
+    for (int i = 0; i < 3; i++) g.fillCircle(cx - 14 + i * 14, 84, 3, i < dots ? C_GOLD : C_DIM);
+  };
+  if (myLocked) drawOffer(g, myOff, CENTER - 50, 86);
+  else waiting(CENTER - 50);
+  if (theirLocked) drawOffer(g, theirOff, CENTER + 50, 86);
+  else waiting(CENTER + 50);
+  // who has said OK
+  for (int s = 0; s < 2; s++) {
+    bool ok = s ? theirAcc == 1 && theirAckVer == myVer : myAcc == 1;
+    int cx = s ? CENTER + 50 : CENTER - 50;
+    if (ok) {
+      g.roundRect(cx - 18, 120, 36, 14, 6, C_GREEN);
+      g.text(cx, 123, "OK", C_BLACK, 1, MIDDLE);
+    }
   }
-  if (!theirLocked) {
-    g.text(CENTER, 150, "WAITING FOR THEIR OFFER", C_DIM, 1, MIDDLE);
-    g.text(CENTER, 200, "C:QUIT", C_DIM, 1, MIDDLE);
+  // the look-first countdown between the offers
+  int wait = myLocked && theirLocked ? tradeWait() : -1;
+  if (wait > 0) {
+    g.fillCircle(CENTER, 86, 11, C_GOLD);
+    snprintf(buf, sizeof(buf), "%d", wait);
+    g.text(CENTER, 79, buf, C_BLACK, 2, MIDDLE);
+  } else if (wait == 0) {
+    drawIcon(g, IC_TRADE, CENTER, 86, 1);
+  }
+  // emotes pop up over the side that sent them for 3 s
+  if (myEmo && ms - myEmoAt < 3000) drawEmote(g, myEmo - 1, CENTER - 70, 64, true);
+  if (theirEmo && ms - theirEmoAt < 3000) drawEmote(g, theirEmo - 1, CENTER + 70, 64, true);
+  if (tradeMode == 2) {  // pick a face
+    for (int i = 0; i < 4; i++) {
+      int x = CENTER - 75 + i * 50;
+      if (i == emoSel) g.roundRect(x - 22, 140, 44, 50, 8, C_GOLD);
+      g.roundRect(x - 20, 142, 40, 46, 7, C_PANEL);
+      drawEmote(g, (uint8_t)i, x, 158, false);
+      g.text(x, 176, EMOTE_NAME[i], i == emoSel ? C_GOLD : C_TEXT, 1, MIDDLE);
+    }
+    g.text(CENTER, 200, "A:NEXT B:SEND C:BACK", C_DIM, 1, MIDDLE);
     return;
   }
-  if (myAcc == 1) {
-    g.text(CENTER, 150, "YOU SAID YES", C_GREEN, 1, MIDDLE);
-    g.text(CENTER, 166, "WAITING FOR THEM", C_DIM, 1, MIDDLE);
-    return;
+  static const char *const ACT[4] = {"CHANGE", "CHAT", "OK", "QUIT"};
+  for (int i = 0; i < 4; i++) {
+    int x = CENTER - 75 + i * 50;
+    bool s = i == roomSel;
+    bool off = i == 2 && (myAcc == 1 || wait != 0);
+    if (s) g.roundRect(x - 24, 144, 48, 24, 8, C_GOLD);
+    g.roundRect(x - 22, 146, 44, 20, 7, i == 2 && !off ? rgb565(0x2a, 0x6a, 0x34) : C_PANEL);
+    if (i == 2 && wait > 0) snprintf(buf, sizeof(buf), "OK %d", wait);
+    else snprintf(buf, sizeof(buf), "%s", ACT[i]);
+    g.text(x, 152, buf, off ? C_DIM : s ? C_GOLD : C_TEXT, 1, MIDDLE);
   }
-  const char *yn[2] = {"YES, TRADE", "NO"};
-  for (int i = 0; i < 2; i++) {
-    int x = CENTER - 44 + i * 88;
-    if (sel == i) g.roundRect(x - 40, 136, 80, 24, 8, C_GOLD);
-    g.roundRect(x - 38, 138, 76, 20, 7, C_PANEL);
-    g.text(x, 144, yn[i], sel == i ? C_GOLD : C_TEXT, 1, MIDDLE);
-  }
-  if (theirAcc == 1) g.text(CENTER, 170, "THEY SAID YES", C_GREEN, 1, MIDDLE);
-  if (!canTake(theirOff)) g.text(CENTER, 184, "NO EMPTY TANK FOR IT", C_RED, 1, MIDDLE);
-  g.text(CENTER, 200, "A:SWITCH B:OK", C_DIM, 1, MIDDLE);
+  const char *msg = !myLocked ? "CHOOSE WHAT TO GIVE"
+                    : !theirLocked ? "WAITING FOR THEIR OFFER"
+                    : wait > 0 ? "LOOK AT BOTH FIRST"
+                    : !canTake(theirOff) ? "NO EMPTY TANK FOR IT"
+                    : myAcc == 1 ? "WAITING FOR THEIR OK"
+                    : theirAcc == 1 && theirAckVer == myVer ? "THEY SAID OK" : "BOTH MUST SAY OK";
+  g.text(CENTER, 178, msg, !canTake(theirOff) && theirLocked ? C_RED : C_TEXT, 1, MIDDLE);
+  g.text(CENTER, 200, "A:MOVE B:SELECT", C_DIM, 1, MIDDLE);
 }
 
 void App::drawStory(Gfx &g) {

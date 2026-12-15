@@ -1184,16 +1184,49 @@ static void testTrade() {
   press(B, p2, ms, BTN_A);
   press(B, p2, ms, BTN_B);
   run(40);
+  // OK can't be pressed before both offers have been looked at for 5 s
+  press(A, p1, ms, BTN_A);  // CHAT -> OK
+  press(A, p1, ms, BTN_B);
+  CHECK(A.tradeMyOk() == 0 && A.tradeWaitLeft() > 0, "too early to say OK (%d s left)", A.tradeWaitLeft());
+  run(10);
   shot(A, "47_trade_offers");
-  press(A, p1, ms, BTN_B);  // YES
+  // B says thanks with a face
+  press(B, p2, ms, BTN_B);  // CHAT
+  press(B, p2, ms, BTN_A);
+  press(B, p2, ms, BTN_A);
+  press(B, p2, ms, BTN_A);
+  shot(B, "47_trade_chat");
+  press(B, p2, ms, BTN_B);
+  run(10);
+  CHECK(A.tradeTheirEmote() == 4, "A sees B's THANKS face (%d)", A.tradeTheirEmote());
+  shot(A, "47_trade_emote");
+  run(160);
+  press(A, p1, ms, BTN_B);  // OK
+  run(10);
+  CHECK(A.tradeMyOk() == 1, "A said OK after looking");
+  // B changes its mind: TIME BOOST instead. A's OK is gone and the clock restarts
+  press(B, p2, ms, BTN_A);
+  press(B, p2, ms, BTN_A);
+  press(B, p2, ms, BTN_A);  // CHANGE
+  press(B, p2, ms, BTN_B);
+  press(B, p2, ms, BTN_A);
+  press(B, p2, ms, BTN_A);  // NOTHING -> TIME BOOST
+  press(B, p2, ms, BTN_B);
+  run(10);
+  CHECK(A.tradeMyOk() == 0 && A.tradeWaitLeft() > 0, "a changed offer cancels A's OK and restarts the countdown");
+  CHECK(w1.slot[1].stage == ADULT, "nothing traded yet");
+  shot(A, "47_trade_changed");
+  run(170);
+  press(A, p1, ms, BTN_B);  // OK again
   run(20);
   shot(B, "47_trade_they_said_yes");
-  press(B, p2, ms, BTN_B);  // YES
+  press(B, p2, ms, BTN_A);  // CHAT -> OK
+  press(B, p2, ms, BTN_B);
   run(60);
   CHECK(A.scene == SC_TRADE && B.scene == SC_TRADE, "still on the result screen");
   shot(B, "47_trade_done");
   CHECK(w1.slot[1].stage == EMPTY, "A gave the beetle away");
-  CHECK(skillOwned(w1, SK_ST0 + 5) && !skillOwned(w2, SK_ST0 + 5), "the skill moved to A");
+  CHECK(w1.items[IT_TIME] >= 1 && w2.items[IT_TIME] == 1 && skillOwned(w2, SK_ST0 + 5), "the time boost moved to A");
   int got = -1;
   for (int i = 0; i < SLOTS; i++)
     if (w2.slot[i].stage == ADULT) got = i;
@@ -1211,10 +1244,10 @@ static void testTrade() {
   press(B, p2, ms, BTN_A);  // B: TIME BOOST
   press(B, p2, ms, BTN_B);
   run(40);
-  press(A, p1, ms, BTN_A);  // NO
+  press(A, p1, ms, BTN_C);  // QUIT
   press(A, p1, ms, BTN_B);
   run(40);
-  CHECK(B.scene == SC_TRADE && w2.items[IT_TIME] == timeBefore, "no means no trade");
+  CHECK(B.scene == SC_TRADE && w2.items[IT_TIME] == timeBefore, "quitting means no trade");
   shot(B, "47_trade_refused");
   run(50);
   press(A, p1, ms, BTN_B, 60);
@@ -1258,6 +1291,20 @@ static void testScenes() {
     press(a, p, ms, 0, 4);
     shot(a, nm[c - 1]);
   }
+  // the sky follows the device clock: morning, evening and night
+  const int HR[3] = {9, 17, 22};
+  const char *sk[2][3] = {{"48_sky_day", "48_sky_evening", "48_sky_night"},
+                          {"48_river_day", "48_river_evening", "48_river_night"}};
+  w.active = 0;
+  for (int k = 0; k < 3; k++) {
+    p.t = tt + (uint32_t)(HR[k] - 9) * HOUR;
+    for (int j = 0; j < 2; j++) {
+      w.homeBg = (uint8_t)(j ? 2 : 0);
+      press(a, p, ms, 0, 4);
+      shot(a, sk[j][k]);
+    }
+  }
+  w.homeBg = 0;
   // an old save (version 7, padded at the end) still loads
   World old = w;
   old.magic = SAVE_MAGIC_V7;

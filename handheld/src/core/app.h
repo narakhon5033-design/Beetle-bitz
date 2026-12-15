@@ -34,6 +34,10 @@ class App {
   void notify(uint8_t alerts);
 
   Scene scene = SC_HOME;
+  // trade room state, for tests
+  uint8_t tradeMyOk() const { return myAcc; }
+  uint8_t tradeTheirEmote() const { return theirEmo; }
+  int tradeWaitLeft() const { return tradeWait(); }
 
  private:
   World &w;
@@ -123,6 +127,15 @@ class App {
   Offer myOff, theirOff;
   bool myLocked = false, theirLocked = false, tradeApplied = false;
   uint8_t myAcc = 0, theirAcc = 0;  // 0 not yet, 1 yes, 2 no
+  // the trade room: offers can change until both say OK; every change
+  // restarts a 5 s look-before-you-agree countdown. Chat is four emotes.
+  uint8_t tradeMode = 0;            // 0 room, 1 picking what to give, 2 chat
+  uint8_t roomSel = 0, emoSel = 0;
+  uint8_t myVer = 0, theirVer = 0;  // bumps on every new offer
+  uint8_t myAckVer = 0, theirAckVer = 0;  // the other side's offer version that was OK'd
+  uint8_t myEmo = 0, myEmoSeq = 0, theirEmo = 0, theirEmoSeq = 0;
+  uint32_t offerChangedAt = 0, myEmoAt = 0, theirEmoAt = 0;
+  int tradeWait() const;  // seconds left before OK can be pressed (0 = ready)
   uint8_t optKind[24], optId[24], optN = 0;
   uint32_t lastTradeTx = 0, tradeDoneAt = 0;
   void tradeOptions();
