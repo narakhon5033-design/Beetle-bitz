@@ -639,6 +639,7 @@ void App::draw(Gfx &g) {
     case SC_TRAIN: drawTrain(g); break;
     case SC_TRAIN_DONE: {
       frame(g, C_BG);
+      g.fillCircle(CENTER, 84, 62, C_LEAF);
       drawBeetle(g, cur(), CENTER, 84, 2, (ms / 300) & 1);
       char buf[24];
       snprintf(buf, sizeof(buf), "HITS %d/5", trainHits);
@@ -696,6 +697,7 @@ void App::draw(Gfx &g) {
       frame(g, C_BG);
       const Species &s = SPECIES[sel];
       g.text(CENTER, 24, "CHOOSE LARVA", C_DIM, 1, MIDDLE);
+      g.fillCircle(CENTER, 90, 58, C_LEAF);
       drawSpecies(g, sel, CENTER, 92, 2, 0, false, false);
       g.text(CENTER, 150, s.name, C_TEXT, 2, MIDDLE);
       g.roundRect(CENTER - 30, 170, 60, 16, 6, EL_COLOR[s.el]);
@@ -741,7 +743,7 @@ void App::draw(Gfx &g) {
 void App::drawHome(Gfx &g) {
   Beetle &b = cur();
   int frameN = (ms / 500) & 1;
-  frame(g, C_BG);
+  frame(g, C_LEAF);
   // soil
   bool inSoil = b.stage == LARVA || b.stage == PUPA;
   int soilY = inSoil ? 92 : 160;
@@ -759,8 +761,8 @@ void App::drawHome(Gfx &g) {
   }
   // beetle
   if (b.stage == EMPTY) {
-    g.text(CENTER, 104, "EMPTY TANK", C_DIM, 2, MIDDLE);
-    g.text(CENTER, 128, "MENU > TANK", C_DIM, 1, MIDDLE);
+    g.text(CENTER, 104, "EMPTY TANK", C_INK, 2, MIDDLE);
+    g.text(CENTER, 128, "MENU > TANK", C_INK, 1, MIDDLE);
   } else {
     int cy = b.stage == ADULT ? 112 : b.stage == DEAD ? 120 : 140;
     if (b.stage == ADULT) g.fillEllipse(CENTER, 166, 34, 6, shade(C_SOIL, 0.6f));
@@ -774,19 +776,19 @@ void App::drawHome(Gfx &g) {
     dateOf(t, y, mo, d, h, mi);
     snprintf(buf, sizeof(buf), "%02d:%02d", h, mi);
   } else snprintf(buf, sizeof(buf), "--:--");
-  g.text(CENTER, 14, buf, C_TEXT, 2, MIDDLE);
+  g.text(CENTER, 14, buf, C_INK, 2, MIDDLE);
   int bat = p.batteryPercent();
   if (bat >= 0) {
-    g.fillRect(CENTER - 11, 34, 20, 8, C_DIM);
-    g.fillRect(CENTER + 9, 36, 2, 4, C_DIM);
+    g.fillRect(CENTER - 11, 34, 20, 8, C_INK);
+    g.fillRect(CENTER + 9, 36, 2, 4, C_INK);
     g.fillRect(CENTER - 10, 35, (18 * bat) / 100, 6, bat < 20 ? C_RED : p.charging() ? C_GOLD : C_GREEN);
   }
   // left / right side: slot and name
   snprintf(buf, sizeof(buf), "%d/%d", w.active + 1, SLOTS);
-  g.text(18, 116, buf, C_DIM, 1);
+  g.text(18, 116, buf, C_INK, 1);
   if (b.stage != EMPTY) {
     snprintf(buf, sizeof(buf), "%s %s", NAMES[b.nameIdx], STAGE_NAME[b.stage]);
-    g.text(CENTER, 50, buf, C_GOLD, 1, MIDDLE);
+    g.text(CENTER, 50, buf, C_INK, 1, MIDDLE);
   }
   // alerts
   uint8_t a = alertsFor(b);
@@ -811,7 +813,7 @@ void App::drawHome(Gfx &g) {
     for (int i = 0; i < M_COUNT; i++) {  // dots along the rim
       float ang = (130 + i * 10.0f) * 3.14159f / 180;
       int x = CENTER + (int)(sinf(ang) * 108), y = CENTER - (int)(cosf(ang) * 108);
-      g.fillCircle(x, y, i == menu ? 4 : 2, i == menu ? C_GOLD : C_DIM);
+      g.fillCircle(x, y, i == menu ? 4 : 2, i == menu ? C_INK : C_LEAF2);
     }
   }
 }
@@ -882,7 +884,8 @@ void App::drawTrain(Gfx &g) {
   char buf[16];
   snprintf(buf, sizeof(buf), "%d/5", trainRound + 1 > 5 ? 5 : trainRound + 1);
   g.text(CENTER, 52, buf, C_DIM, 1, MIDDLE);
-  drawBeetle(g, b, CENTER, 100, 1, (ms / 120) & 1);
+  g.fillCircle(CENTER, 92, 30, C_LEAF);
+  drawBeetle(g, b, CENTER, 94, 1, (ms / 120) & 1);
   // timing bar
   int x0 = 40, wdt = 160, y = 150;
   g.roundRect(x0 - 4, y - 4, wdt + 8, 22, 6, C_PANEL);
@@ -891,13 +894,13 @@ void App::drawTrain(Gfx &g) {
   g.fillRect(mx - 2, y - 6, 4, 26, C_TEXT);
   for (int i = 0; i < 5; i++)
     g.fillCircle(CENTER - 32 + i * 16, 188, 5, i < trainHits ? C_GOLD : (i < trainRound ? C_RED : C_PANEL));
-  if (ms < trainFlashUntil) g.text(CENTER, 124, trainLastHit ? "GOOD!" : "MISS", trainLastHit ? C_GOLD : C_RED, 2, MIDDLE);
-  else g.text(CENTER, 124, "PRESS B", C_DIM, 1, MIDDLE);
+  if (ms < trainFlashUntil) g.text(CENTER, 128, trainLastHit ? "GOOD!" : "MISS", trainLastHit ? C_GOLD : C_RED, 2, MIDDLE);
+  else g.text(CENTER, 132, "PRESS B", C_DIM, 1, MIDDLE);
 }
 
 void App::drawBattle(Gfx &g) {
-  frame(g, rgb565(0x24, 0x18, 0x10));
-  g.fillEllipse(CENTER, CENTER, 110, 60, rgb565(0x3a, 0x28, 0x18));  // ring
+  frame(g, C_LEAF);
+  g.fillEllipse(CENTER, CENTER, 112, 64, C_LEAF2);  // ring
   int opp = 1 - mySide;
   const Fighter &me = bt.t[mySide][bt.act[mySide]];
   const Fighter &en = bt.t[opp][bt.act[opp]];
@@ -954,6 +957,7 @@ void App::drawBook(Gfx &g) {
   char buf[32];
   snprintf(buf, sizeof(buf), "BOOK %d/%d", sel + 1, w.bookCount);
   g.text(CENTER, 18, buf, C_DIM, 1, MIDDLE);
+  g.fillCircle(CENTER, 68, 34, C_LEAF);
   if (e.reachedAdult) drawSpecies(g, e.species, CENTER, 70, 1, 0, false, false);
   else {
     Beetle tmp;
@@ -987,13 +991,14 @@ void App::drawTank(Gfx &g) {
   static const int px[4] = {-50, 50, -50, 50}, py[4] = {-28, -28, 52, 52};
   for (int i = 0; i < SLOTS; i++) {
     int x = CENTER + px[i], y = CENTER + py[i];
-    if (sel == i) g.roundRect(x - 44, y - 38, 88, 76, 10, C_PANEL);
+    if (sel == i) g.roundRect(x - 46, y - 40, 92, 80, 12, C_GOLD);
+    g.roundRect(x - 43, y - 37, 86, 74, 10, C_LEAF);
     const Beetle &b = w.slot[i];
     if (b.stage == EMPTY) {
-      g.text(x, y - 4, "+NEW", C_DIM, 1, MIDDLE);
+      g.text(x, y - 4, "+NEW", C_INK, 1, MIDDLE);
     } else {
       drawBeetle(g, b, x, y - 6, 1, 0);
-      g.text(x, y + 26, STAGE_NAME[b.stage], b.stage == DEAD ? C_RED : C_TEXT, 1, MIDDLE);
+      g.text(x, y + 26, STAGE_NAME[b.stage], b.stage == DEAD ? rgb565(0xb0, 0x20, 0x20) : C_INK, 1, MIDDLE);
     }
   }
 }

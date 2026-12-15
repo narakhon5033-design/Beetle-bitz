@@ -62,5 +62,9 @@ constexpr uint16_t C_RED = 0xEAC7;
 constexpr uint16_t C_GREEN = 0x8E0A;
 constexpr uint16_t C_BLUE = 0x4D9D;
 constexpr uint16_t C_PANEL = 0x2945;
+// Light leaf green behind beetles so dark species stay visible.
+constexpr uint16_t C_LEAF = ((0xB8 & 0xF8) << 8) | ((0xE0 & 0xFC) << 3) | (0x9C >> 3);
+constexpr uint16_t C_LEAF2 = ((0x9C & 0xF8) << 8) | ((0xCC & 0xFC) << 3) | (0x80 >> 3);
+constexpr uint16_t C_INK = ((0x24 & 0xF8) << 8) | ((0x3A & 0xFC) << 3) | (0x1C >> 3);  // text on leaf
 
 }  // namespace bb
