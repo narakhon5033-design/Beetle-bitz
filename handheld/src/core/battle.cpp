@@ -16,6 +16,7 @@ Fighter fighterFromBeetle(const Beetle &be, int8_t slot) {
   memset(&f, 0, sizeof(f));
   f.species = be.species;
   f.nameIdx = be.nameIdx;
+  f.sizeMm = be.sizeMm;
   // Injured beetles enter with less HP.
   f.maxHp = be.hp;
   f.hp = (int16_t)(be.hp * (1.0f - be.injury / 200.0f));
@@ -38,6 +39,7 @@ FighterWire wireFromFighter(const Fighter &f) {
   w.def = f.def;
   w.spd = f.spd;
   w.injury = (uint8_t)f.injury;
+  w.sizeMm = f.sizeMm;
   return w;
 }
 
@@ -51,6 +53,7 @@ Fighter fighterFromWire(const FighterWire &w) {
   be.def = w.def;
   be.spd = w.spd;
   be.injury = w.injury > 100 ? 100 : w.injury;
+  be.sizeMm = w.sizeMm;
   return fighterFromBeetle(be, -1);
 }
 
@@ -73,6 +76,7 @@ Fighter cpuFighter(uint32_t &rng, int league) {
   be.atk = (uint8_t)(s.atk * m);
   be.def = (uint8_t)(s.def * m);
   be.spd = (uint8_t)(s.spd * m);
+  be.sizeMm = (uint8_t)(s.mmMin + (s.mmMax - s.mmMin) * (0.35f + 0.12f * league + (r() % 10) / 100.0f));
   return fighterFromBeetle(be, -1);
 }
 

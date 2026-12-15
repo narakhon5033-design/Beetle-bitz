@@ -11,7 +11,7 @@ constexpr int TEAM = 3;
 constexpr int REEL = 8;
 
 struct Fighter {
-  uint8_t species, nameIdx;
+  uint8_t species, nameIdx, sizeMm;
   int16_t hp, maxHp;
   uint8_t atk, def, spd;
   float defMult;
@@ -23,7 +23,7 @@ struct Fighter {
 
 // Compact form sent over the link cable.
 struct FighterWire {
-  uint8_t species, nameIdx, hp, atk, def, spd, injury;
+  uint8_t species, nameIdx, hp, atk, def, spd, injury, sizeMm;
 };
 
 struct HitEvent {

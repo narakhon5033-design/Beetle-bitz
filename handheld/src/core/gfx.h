@@ -36,7 +36,16 @@ struct Px {
   static constexpr uint16_t CLEAR = 0xF81F;
   int w, h;
   uint16_t *d;
+  // Optional scaling of everything drawn with ell/stroke/dot around (ox, oy),
+  // used to draw each beetle at its real relative size.
+  float ox = 0, oy = 0, k = 1;
   Px(int w_, int h_, uint16_t *buf) : w(w_), h(h_), d(buf) { clear(); }
+  void xform(float x, float y, float kk) { ox = x; oy = y; k = kk; }
+  float tx(float x) const { return ox + (x - ox) * k; }
+  float ty(float y) const { return oy + (y - oy) * k; }
+  void dot(float x, float y, uint16_t c) { set((int)(tx(x) + 0.5f), (int)(ty(y) + 0.5f), c); }
+  // Bounding box of drawn pixels. Returns false if empty.
+  bool bbox(int &x0, int &y0, int &x1, int &y1) const;
   void clear() { for (int i = 0; i < w * h; i++) d[i] = CLEAR; }
   void set(int x, int y, uint16_t c) { if (x >= 0 && y >= 0 && x < w && y < h) d[y * w + x] = c; }
   uint16_t get(int x, int y) const { return (x >= 0 && y >= 0 && x < w && y < h) ? d[y * w + x] : CLEAR; }

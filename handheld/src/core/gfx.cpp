@@ -102,7 +102,26 @@ void Gfx::bar(int x, int y, int w, int h, float v, uint16_t fg, uint16_t bg) {
 }
 
 // ---- Px ----
+bool Px::bbox(int &x0, int &y0, int &x1, int &y1) const {
+  x0 = w; y0 = h; x1 = -1; y1 = -1;
+  for (int y = 0; y < h; y++)
+    for (int x = 0; x < w; x++)
+      if (d[y * w + x] != CLEAR) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+  return x1 >= 0;
+}
+
 void Px::ell(float cx, float cy, float rx, float ry, uint16_t c) {
+  cx = tx(cx);
+  cy = ty(cy);
+  rx *= k;
+  ry *= k;
+  if (rx < 0.5f) rx = 0.5f;
+  if (ry < 0.5f) ry = 0.5f;
   for (int y = (int)(cy - ry - 1); y <= (int)(cy + ry + 1); y++)
     for (int x = (int)(cx - rx - 1); x <= (int)(cx + rx + 1); x++) {
       float dx = (x + 0.5f - cx) / rx, dy = (y + 0.5f - cy) / ry;
@@ -111,16 +130,23 @@ void Px::ell(float cx, float cy, float rx, float ry, uint16_t c) {
 }
 
 void Px::stroke(float x0, float y0, float x1, float y1, float r, uint16_t c) {
+  // transform once here, then draw the dots untransformed
+  x0 = tx(x0); y0 = ty(y0); x1 = tx(x1); y1 = ty(y1);
+  r *= k;
+  if (r < 0.5f) r = 0.5f;
+  float sk = k, sox = ox, soy = oy;
+  k = 1;
   float len = sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
   int n = (int)(len * 2) + 1;
   for (int i = 0; i <= n; i++) {
     float t = (float)i / n;
     ell(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, r, r, c);
   }
+  k = sk; ox = sox; oy = soy;
 }
 
 void Px::outline(uint16_t c) {
-  static uint8_t mark[64 * 64];
+  static uint8_t mark[100 * 64];
   int n = w * h;
   if (n > (int)sizeof(mark)) return;
   for (int y = 0; y < h; y++)

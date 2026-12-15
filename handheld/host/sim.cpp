@@ -368,9 +368,14 @@ static void screenshots() {
   shot(a, "16_new_larva");
   // all nine species
   static HostGfx g;
-  g.fill(C_BLACK);
-  for (int i = 0; i < SPECIES_COUNT; i++)
-    drawSpecies(g, i, 40 + (i % 3) * 80, 40 + (i / 3) * 80, 1, 0, false, false);
+  g.fill(C_LEAF);
+  for (int i = 0; i < SPECIES_COUNT; i++) {  // every species at its record size, same scale
+    int x = 40 + (i % 3) * 80, y = 44 + (i / 3) * 80;
+    drawSpecies(g, i, SPECIES[i].mmMax, x, y, 1, 0, false, false);
+    char mm[8];
+    snprintf(mm, sizeof(mm), "%dMM", SPECIES[i].mmMax);
+    g.text(x, y + 26, mm, C_INK, 1, MIDDLE);
+  }
   g.savePPM(outDir + "00_species.ppm");
 }
 

@@ -698,14 +698,14 @@ void App::draw(Gfx &g) {
       const Species &s = SPECIES[sel];
       g.text(CENTER, 24, "CHOOSE LARVA", C_DIM, 1, MIDDLE);
       g.fillCircle(CENTER, 90, 58, C_LEAF);
-      drawSpecies(g, sel, CENTER, 92, 2, 0, false, false);
+      drawSpecies(g, sel, s.mmMax, CENTER, 96, 2, 0, false, false);
       g.text(CENTER, 150, s.name, C_TEXT, 2, MIDDLE);
       g.roundRect(CENTER - 30, 170, 60, 16, 6, EL_COLOR[s.el]);
       g.text(CENTER, 175, EL_NAME[s.el], C_BLACK, 1, MIDDLE);
       char buf[28];
       snprintf(buf, sizeof(buf), "HP%d A%d D%d S%d", s.hp, s.atk, s.def, s.spd);
       g.text(CENTER, 194, buf, C_DIM, 1, MIDDLE);
-      snprintf(buf, sizeof(buf), "LIKES %s", FOODS[s.pref].name);
+      snprintf(buf, sizeof(buf), "RECORD %dMM  LIKES %s", s.mmMax, FOODS[s.pref].name);
       g.text(CENTER, 206, buf, C_GREEN, 1, MIDDLE);
       break;
     }
@@ -914,8 +914,8 @@ void App::drawBattle(Gfx &g) {
     }
   }
   int f = (ms / 400) & 1;
-  if (en.hp > 0 || evShown < bt.evN) drawSpecies(g, en.species, CENTER + shakeEn, 46, 2, f, false, true);
-  if (me.hp > 0 || evShown < bt.evN) drawSpecies(g, me.species, CENTER + shakeMe, 194, 2, f, false, false);
+  if (en.hp > 0 || evShown < bt.evN) drawSpecies(g, en.species, en.sizeMm, CENTER + shakeEn, 46, 2, f, false, true);
+  if (me.hp > 0 || evShown < bt.evN) drawSpecies(g, me.species, me.sizeMm, CENTER + shakeMe, 194, 2, f, false, false);
   // centre panel: enemy HP, reel / result, my HP
   g.roundRect(34, 94, 172, 52, 10, C_PANEL);
   auto hpBar = [&](const Fighter &ft, int y, int side) {
@@ -958,7 +958,7 @@ void App::drawBook(Gfx &g) {
   snprintf(buf, sizeof(buf), "BOOK %d/%d", sel + 1, w.bookCount);
   g.text(CENTER, 18, buf, C_DIM, 1, MIDDLE);
   g.fillCircle(CENTER, 68, 34, C_LEAF);
-  if (e.reachedAdult) drawSpecies(g, e.species, CENTER, 70, 1, 0, false, false);
+  if (e.reachedAdult) drawSpecies(g, e.species, e.sizeMm, CENTER, 70, 1, 0, false, false);
   else {
     Beetle tmp;
     memset(&tmp, 0, sizeof(tmp));
