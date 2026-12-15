@@ -9,3 +9,6 @@ web/platform/bridge.js.map
 android/app/google-services.json
 ios/App/App/GoogleService-Info.plist
 functions/.secret.local
+handheld/host/out/
+handheld/host/sim
+handheld/.pio/

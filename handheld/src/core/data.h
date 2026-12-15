@@ -1,0 +1,75 @@
+// Game data for the Beetle Bitz handheld. Mirrors the numbers used by the
+// web game (web/index.html: EL, BEATS, SP, FOOD, SK) so both versions feel
+// the same.
+#pragma once
+#include <stdint.h>
+
+namespace bb {
+
+enum Element : uint8_t { WOOD, FIRE, EARTH, METAL, WATER, EL_COUNT };
+// wood > earth > water > fire > metal > wood
+inline Element beats(Element e) {
+  static const Element t[EL_COUNT] = {EARTH, METAL, WATER, WOOD, FIRE};
+  return t[e];
+}
+inline float elMult(Element atk, Element def) {
+  if (beats(atk) == def) return 1.5f;
+  if (beats(def) == atk) return 0.7f;
+  return 1.0f;
+}
+extern const char *const EL_NAME[EL_COUNT];
+extern const uint16_t EL_COLOR[EL_COUNT];
+
+enum Food : uint8_t { SOIL, WOODCHIP, KINSHI, PROTEIN, FOOD_COUNT };
+struct FoodInfo {
+  const char *name;
+  float grow;  // growth speed multiplier
+  // stat gain per hour of eating (hp, atk, def, spd)
+  float gHp, gAtk, gDef, gSpd;
+  float heat;  // heat added to the soil per feeding
+};
+extern const FoodInfo FOODS[FOOD_COUNT];
+
+enum Special : uint8_t {
+  FX_DEFDOWN, FX_DOUBLE, FX_ALL, FX_HEAVY, FX_DRAIN, FX_PIERCE, FX_STUN, FX_BLEED, FX_MULTI
+};
+
+enum Shape : uint8_t {
+  // horn beetles
+  SH_FORK, SH_TWIN, SH_THREE, SH_LONG, SH_TRIDENT,
+  // stag beetles
+  SH_GIRAFFE, SH_BULL, SH_SAW, SH_ANTLER
+};
+
+struct Species {
+  const char *name;     // short English name shown on screen
+  const char *nameTh;   // Thai name (for docs / future Thai font)
+  bool horn;            // true: rhinoceros beetle, false: stag beetle
+  Element el;
+  uint8_t hp, atk, def, spd;
+  Food pref;            // favourite larva food
+  uint8_t lifeDays;     // adult lifespan in days
+  uint8_t mmMin, mmMax; // adult size range
+  uint16_t body, elytra, hornCol;  // RGB565 colours
+  Shape shape;
+  Special fx;
+  const char *skill;
+};
+constexpr int SPECIES_COUNT = 9;
+extern const Species SPECIES[SPECIES_COUNT];
+
+enum Symbol : uint8_t { S_TACKLE, S_GRAB, S_SPECIAL, S_GUARD, S_CRIT, S_MISS, S_COUNT };
+extern const char *const SYMBOL_NAME[S_COUNT];
+extern const uint8_t SYMBOL_POWER[S_COUNT];
+extern const uint16_t SYMBOL_COLOR[S_COUNT];
+
+enum Cause : uint8_t {
+  C_NONE, C_STARVE, C_DRY, C_WET, C_HEAT, C_STRESS, C_MOLD, C_MITES, C_PUPA, C_OLD, C_HUNGER, C_BATTLE
+};
+extern const char *const CAUSE_NAME[];
+
+constexpr uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
+  return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+}
+
+}  // namespace bb

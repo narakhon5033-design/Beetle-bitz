@@ -1,0 +1,61 @@
+// Slot-reel battle, 3 vs 3. Deterministic for a given seed, so two linked
+// devices that exchange only their reel picks always see the same fight.
+#pragma once
+#include <stdint.h>
+#include "data.h"
+#include "game.h"
+
+namespace bb {
+
+constexpr int TEAM = 3;
+constexpr int REEL = 8;
+
+struct Fighter {
+  uint8_t species, nameIdx;
+  int16_t hp, maxHp;
+  uint8_t atk, def, spd;
+  float defMult;
+  uint8_t stun, bleed;
+  bool guard;
+  int8_t slot;      // owner's tank slot, -1 for CPU / remote beetles
+  float injury;     // injury carried into the fight
+};
+
+// Compact form sent over the link cable.
+struct FighterWire {
+  uint8_t species, nameIdx, hp, atk, def, spd, injury;
+};
+
+struct HitEvent {
+  uint8_t side;     // attacker side
+  Symbol sym;
+  int16_t dmg;      // damage dealt (negative = healing)
+  bool ko;          // defender knocked out by this event
+  bool effective;   // element advantage
+};
+
+struct Battle {
+  Fighter t[2][TEAM];
+  uint8_t act[2];
+  uint32_t rng;
+  uint16_t round;
+  HitEvent ev[8];
+  uint8_t evN;
+  int8_t winner;    // -1 ongoing, 0 or 1
+};
+
+Fighter fighterFromBeetle(const Beetle &b, int8_t slot);
+Fighter fighterFromWire(const FighterWire &w);
+FighterWire wireFromFighter(const Fighter &f);
+// CPU opponent for an arena league (0..4).
+Fighter cpuFighter(uint32_t &rng, int league);
+
+void battleStart(Battle &b, uint32_t seed);
+void makeReel(const Fighter &f, Symbol out[REEL]);
+// Reel speed in cells per second: faster beetles get a slower, easier reel.
+float reelSpeed(const Fighter &f);
+// Runs one round with both sides' picks. Fills b.ev and may set b.winner.
+void battleRound(Battle &b, Symbol pick0, Symbol pick1);
+uint32_t battleRand(Battle &b);
+
+}  // namespace bb

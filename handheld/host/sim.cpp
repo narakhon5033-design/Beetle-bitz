@@ -1,0 +1,386 @@
+// Desktop test build: runs the game logic without hardware, checks the main
+// rules, plays a linked battle between two virtual devices and saves
+// screenshots (PPM) of each screen.
+//
+//   g++ -std=c++17 -O1 -I../src/core ../src/core/*.cpp sim.cpp -o sim && ./sim out/
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <string>
+#include <vector>
+#include "app.h"
+#include "sprites.h"
+
+using namespace bb;
+
+struct HostGfx : Gfx {
+  uint16_t px[SCREEN * SCREEN];
+  void fillRect(int x, int y, int w, int h, uint16_t c) override {
+    for (int yy = y; yy < y + h; yy++)
+      for (int xx = x; xx < x + w; xx++)
+        if (xx >= 0 && yy >= 0 && xx < SCREEN && yy < SCREEN) px[yy * SCREEN + xx] = c;
+  }
+  void savePPM(const std::string &path) {
+    FILE *f = fopen(path.c_str(), "wb");
+    fprintf(f, "P6 %d %d 255\n", SCREEN, SCREEN);
+    for (int i = 0; i < SCREEN * SCREEN; i++) {
+      uint16_t c = px[i];
+      uint8_t rgb[3] = {(uint8_t)(((c >> 11) & 31) * 255 / 31), (uint8_t)(((c >> 5) & 63) * 255 / 63),
+                        (uint8_t)((c & 31) * 255 / 31)};
+      fwrite(rgb, 1, 3, f);
+    }
+    fclose(f);
+  }
+};
+
+struct Pipe {
+  std::vector<uint8_t> q;
+};
+
+struct HostPlatform : Platform {
+  uint32_t t = makeTime(2026, 12, 15, 20, 0);
+  uint32_t seed;
+  Pipe *out = nullptr, *in = nullptr;
+  int saves = 0;
+  explicit HostPlatform(uint32_t s) : seed(s) {}
+  uint32_t now() override { return t; }
+  void setTime(uint32_t v) override { t = v; }
+  void beep(uint16_t, uint16_t) override {}
+  uint32_t random32() override {
+    seed ^= seed << 13;
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    return seed;
+  }
+  void save(const World &) override { saves++; }
+  int batteryPercent() override { return 76; }
+  bool charging() override { return false; }
+  void linkBegin(bool, bool) override {}
+  void linkEnd() override {}
+  int linkRead(uint8_t *buf, int max) override {
+    if (!in) return 0;
+    int n = 0;
+    while (n < max && !in->q.empty()) {
+      buf[n++] = in->q.front();
+      in->q.erase(in->q.begin());
+    }
+    return n;
+  }
+  void linkWrite(const uint8_t *buf, int n) override {
+    if (!out) return;
+    // drop ~10% of packets to exercise the resend logic
+    if (random32() % 10 == 0) return;
+    out->q.insert(out->q.end(), buf, buf + n);
+  }
+};
+
+static std::string outDir = "out/";
+static int fails = 0;
+#define CHECK(c, ...)                         \
+  do {                                        \
+    if (!(c)) {                               \
+      printf("FAIL %s:%d ", __FILE__, __LINE__); \
+      printf(__VA_ARGS__);                    \
+      printf("\n");                           \
+      fails++;                                \
+    }                                         \
+  } while (0)
+
+static void careWell(World &w, Beetle &b) {
+  if (b.stage != LARVA) return;
+  if (b.foodLeft < 30) feedLarva(b, SPECIES[b.species].pref);
+  if (b.moist < 45) waterLarva(b);
+  if (b.dirt > 55) {
+    b.dirt = 0;  // gentle clean without the stress, like changing the top soil
+  }
+}
+
+// Raise a beetle with good or bad care, checking in every `every` hours.
+static void raise(World &w, int slot, uint8_t sp, bool good, uint32_t &t, int hours, int every) {
+  startLarva(w.slot[slot], sp, slot, t);
+  for (int h = 0; h < hours; h += every) {
+    t += every * HOUR;
+    worldCatchUp(w, t, 42);
+    if (good) careWell(w, w.slot[slot]);
+    if (w.slot[slot].stage == ADULT && good && w.slot[slot].hunger > 50) feedJelly(w.slot[slot]);
+  }
+}
+
+static void testRaising() {
+  World w;
+  uint32_t t = makeTime(2026, 12, 1, 8, 0);
+  worldInit(w, t);
+  raise(w, 0, 0, true, t, 24 * 4, 4);
+  Beetle &b = w.slot[0];
+  CHECK(b.stage == ADULT, "good care should reach adult, stage=%d cause=%d", b.stage, b.cause);
+  printf("good care: care=%.2f hp=%d atk=%d def=%d spd=%d size=%dmm (base 100/24/22/20)\n",
+         careQuality(b), b.hp, b.atk, b.def, b.spd, b.sizeMm);
+  CHECK(b.hp > SPECIES[0].hp, "good care should beat base hp");
+
+  // bad care: never feed again after the start
+  World w2;
+  t = makeTime(2026, 12, 1, 8, 0);
+  worldInit(w2, t);
+  raise(w2, 0, 1, false, t, 24 * 5, 6);
+  CHECK(w2.slot[0].stage == DEAD, "neglected larva should die, stage=%d", w2.slot[0].stage);
+  CHECK(w2.bookCount == 1, "death goes in the book");
+  printf("neglect: died of %s\n", CAUSE_NAME[w2.slot[0].cause]);
+
+  // so-so care: fed but too wet
+  World w3;
+  t = makeTime(2026, 12, 1, 8, 0);
+  worldInit(w3, t);
+  startLarva(w3.slot[0], 2, 0, t);
+  for (int h = 0; h < 24 * 4; h += 3) {
+    t += 3 * HOUR;
+    worldCatchUp(w3, t, 7);
+    Beetle &c = w3.slot[0];
+    if (c.stage == LARVA) {
+      if (c.foodLeft < 30) feedLarva(c, PROTEIN);
+      waterLarva(c);  // over-watering
+    }
+  }
+  printf("over-watered + protein: stage=%s cause=%s care=%.2f\n", w3.slot[0].stage == DEAD ? "DEAD" : "ALIVE",
+         CAUSE_NAME[w3.slot[0].cause], careQuality(w3.slot[0]));
+
+  // adult lifespan ends
+  t += 12 * DAY;
+  for (int i = 0; i < 12 * 24; i++) {
+    worldCatchUp(w, t - (12 * 24 - i) * HOUR, 1);
+    if (w.slot[0].stage == ADULT && w.slot[0].hunger > 50) feedJelly(w.slot[0]);
+  }
+  worldCatchUp(w, t, 1);
+  CHECK(w.slot[0].stage == DEAD && w.slot[0].cause == C_OLD, "adult dies of old age, cause=%d", w.slot[0].cause);
+}
+
+static void testTraining() {
+  World w;
+  uint32_t t = makeTime(2026, 12, 1, 8, 0);
+  worldInit(w, t);
+  raise(w, 0, 5, true, t, 24 * 4, 4);
+  Beetle &b = w.slot[0];
+  int before = b.atk, total = 0;
+  for (int i = 0; i < 40; i++) {
+    b.stamina = 3;
+    b.hunger = 0;
+    total += applyTraining(b, 1, 5);
+  }
+  CHECK(total == trainingCap(b, 1), "training stops at cap: %d vs %d", total, trainingCap(b, 1));
+  printf("training: atk %d -> %d (cap +%d)\n", before, b.atk, trainingCap(b, 1));
+}
+
+static void testArenaBalance() {
+  // Perfectly raised + fully trained teams vs each league.
+  int wins[5] = {0};
+  for (int lg = 0; lg < 5; lg++) {
+    for (int game = 0; game < 200; game++) {
+      Battle bt;
+      uint32_t seed = 1000 + game * 7 + lg;
+      battleStart(bt, seed);
+      uint32_t r = seed;
+      for (int i = 0; i < TEAM; i++) {
+        Beetle be;
+        memset(&be, 0, sizeof(be));
+        be.species = (game + i) % SPECIES_COUNT;
+        const Species &s = SPECIES[be.species];
+        be.hp = s.hp * 1.12f;
+        be.atk = s.atk * 1.1f;
+        be.def = s.def * 1.1f;
+        be.spd = s.spd * 1.1f;
+        bt.t[0][i] = fighterFromBeetle(be, -1);
+        bt.t[1][i] = cpuFighter(r, lg);
+      }
+      Symbol r0[REEL], r1[REEL];
+      int guard = 0;
+      while (bt.winner < 0 && guard++ < 200) {
+        makeReel(bt.t[0][bt.act[0]], r0);
+        makeReel(bt.t[1][bt.act[1]], r1);
+        battleRound(bt, r0[battleRand(bt) % REEL], r1[battleRand(bt) % REEL]);
+      }
+      CHECK(bt.winner >= 0, "battle must end");
+      if (bt.winner == 0) wins[lg]++;
+    }
+  }
+  printf("well-raised team win rate by league:");
+  for (int i = 0; i < 5; i++) printf(" L%d=%d%%", i + 1, wins[i] / 2);
+  printf("\n");
+  CHECK(wins[0] > wins[4], "higher leagues should be harder");
+}
+
+// Fill a world with three adults so battles are possible.
+static void threeAdults(World &w, uint32_t &t, uint8_t a, uint8_t b, uint8_t c) {
+  worldInit(w, t);
+  uint8_t sp[3] = {a, b, c};
+  for (int i = 0; i < 3; i++) {
+    uint32_t tt = t;
+    World tmp;
+    worldInit(tmp, tt);
+    raise(tmp, 0, sp[i], true, tt, 24 * 3, 4);
+    w.slot[i] = tmp.slot[0];
+    w.slot[i].nameIdx = (uint8_t)(i * 3 + a);
+    w.slot[i].stageAt = t - HOUR;
+    w.slot[i].born = t - 3 * DAY;
+  }
+  w.lastSim = t;
+}
+
+static void press(App &a, HostPlatform &p, uint32_t &ms, uint8_t btn, int frames = 3) {
+  a.update(ms, btn);
+  for (int i = 0; i < frames; i++) {
+    ms += 33;
+    a.update(ms, 0);
+  }
+}
+
+static void shot(App &a, const char *name) {
+  static HostGfx g;
+  a.draw(g);
+  g.savePPM(outDir + name + ".ppm");
+}
+
+static void testLinkBattle() {
+  uint32_t t = makeTime(2026, 12, 15, 20, 0);
+  World w1, w2;
+  threeAdults(w1, t, 2, 3, 6);
+  threeAdults(w2, t, 1, 5, 8);
+  HostPlatform p1(11), p2(22);
+  p1.t = p2.t = t;
+  Pipe a2b, b2a;
+  p1.out = &a2b;
+  p1.in = &b2a;
+  p2.out = &b2a;
+  p2.in = &a2b;
+  App A(w1, p1), B(w2, p2);
+  uint32_t ms = 1000;
+  A.begin(ms);
+  B.begin(ms);
+  // A: menu -> LINK -> HOST ; B: menu -> LINK -> JOIN
+  auto openLink = [&](App &x, HostPlatform &p, bool host) {
+    press(x, p, ms, BTN_A);                                  // menu opens on STATUS
+    for (int i = 0; i < M_LINK; i++) press(x, p, ms, BTN_A);  // move to LINK
+    press(x, p, ms, BTN_B);
+    if (!host) press(x, p, ms, BTN_A);
+    press(x, p, ms, BTN_B);
+  };
+  openLink(A, p1, true);
+  openLink(B, p2, false);
+  CHECK(A.scene == SC_LINK_WAIT || A.scene == SC_BATTLE, "A waiting, scene=%d", A.scene);
+  int steps = 0;
+  bool shotTaken = false;
+  while ((A.scene == SC_BATTLE || A.scene == SC_LINK_WAIT || B.scene == SC_BATTLE || B.scene == SC_LINK_WAIT) &&
+         steps < 20000) {
+    ms += 33;
+    uint8_t ba = (steps % 37 == 5) ? BTN_B : 0;
+    uint8_t bb = (steps % 41 == 9) ? BTN_B : 0;
+    A.update(ms, ba);
+    B.update(ms, bb);
+    if (!shotTaken && A.scene == SC_BATTLE && steps > 30) {
+      shot(A, "07_link_battle");
+      shotTaken = true;
+    }
+    steps++;
+  }
+  CHECK(A.scene == SC_BATTLE_END && B.scene == SC_BATTLE_END, "both finish, A=%d B=%d", A.scene, B.scene);
+  shot(A, "08_battle_end");
+  // Both devices must agree on the result: no one died (friendly) and exactly one won.
+  int winsA = w1.slot[0].wins + w1.slot[1].wins + w1.slot[2].wins;
+  int winsB = w2.slot[0].wins + w2.slot[1].wins + w2.slot[2].wins;
+  CHECK((winsA == 3) != (winsB == 3), "exactly one side wins: A=%d B=%d", winsA, winsB);
+  for (int i = 0; i < 3; i++) CHECK(w1.slot[i].stage == ADULT && w2.slot[i].stage == ADULT, "link battles never kill");
+  printf("link battle: %s won after %d frames (10%% packet loss)\n", winsA == 3 ? "host" : "guest", steps);
+}
+
+static void screenshots() {
+  uint32_t t = makeTime(2026, 12, 15, 20, 49);
+  World w;
+  threeAdults(w, t, 3, 2, 7);
+  // slot 3: a larva in need of care
+  startLarva(w.slot[3], 0, 4, t - 20 * HOUR);
+  w.slot[3].foodLeft = 8;
+  w.slot[3].dirt = 75;
+  w.slot[3].growth = 40;
+  HostPlatform p(5);
+  p.t = t;
+  App a(w, p);
+  uint32_t ms = 1000;
+  a.begin(ms);
+  w.active = 0;
+  shot(a, "01_home_adult");
+  w.active = 3;
+  shot(a, "02_home_larva");
+  press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_A);
+  shot(a, "03_menu");
+  press(a, p, ms, BTN_B);
+  shot(a, "04_food");
+  press(a, p, ms, BTN_C);
+  press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);
+  shot(a, "05_status_larva");
+  press(a, p, ms, BTN_C);
+  w.active = 0;
+  press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);
+  shot(a, "06_status_adult");
+  press(a, p, ms, BTN_C);
+  // training
+  for (int i = 0; i <= M_TRAIN; i++) press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);
+  press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);
+  for (int i = 0; i < 9; i++) press(a, p, ms, 0);
+  shot(a, "09_training");
+  for (int r = 0; r < 5; r++) {
+    press(a, p, ms, BTN_B, 20);
+  }
+  shot(a, "10_training_done");
+  press(a, p, ms, BTN_C);
+  // arena
+  for (int i = 0; i <= M_ARENA; i++) press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);
+  shot(a, "11_arena");
+  press(a, p, ms, BTN_B);
+  for (int i = 0; i < 10; i++) press(a, p, ms, 0);
+  shot(a, "12_arena_reel");
+  // play the fight out
+  int guard = 0;
+  while (a.scene == SC_BATTLE && guard++ < 6000) press(a, p, ms, guard % 25 == 0 ? BTN_B : 0, 1);
+  shot(a, "13_arena_end");
+  press(a, p, ms, 0, 40);
+  press(a, p, ms, BTN_C);
+  // a dead larva for the encyclopedia
+  World &ww = w;
+  killBeetle(ww, ww.slot[3], C_MOLD, t);
+  for (int i = 0; i <= M_BOOK; i++) press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);
+  shot(a, "14_book");
+  press(a, p, ms, BTN_C);
+  for (int i = 0; i <= M_TANK; i++) press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);
+  shot(a, "15_tanks");
+  // species picker: move to the dead tank (slot 4), lay it to rest, then pick a new larva
+  for (int i = 0; i < 3; i++) press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);
+  press(a, p, ms, BTN_C);  // dismiss message
+  press(a, p, ms, BTN_B);
+  for (int i = 0; i < 3; i++) press(a, p, ms, BTN_A);
+  shot(a, "16_new_larva");
+  // all nine species
+  static HostGfx g;
+  g.fill(C_BLACK);
+  for (int i = 0; i < SPECIES_COUNT; i++)
+    drawSpecies(g, i, 40 + (i % 3) * 80, 40 + (i / 3) * 80, 1, 0, false, false);
+  g.savePPM(outDir + "00_species.ppm");
+}
+
+int main(int argc, char **argv) {
+  if (argc > 1) outDir = std::string(argv[1]) + "/";
+  testRaising();
+  testTraining();
+  testArenaBalance();
+  testLinkBattle();
+  screenshots();
+  printf(fails ? "%d CHECK(S) FAILED\n" : "ALL CHECKS PASSED\n", fails);
+  return fails ? 1 : 0;
+}

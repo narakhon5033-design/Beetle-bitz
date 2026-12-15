@@ -1,0 +1,1001 @@
+#include "app.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include "sprites.h"
+
+namespace bb {
+
+static const char *const MENU_NAME[M_COUNT] = {"STATUS", "FEED", "WATER", "CLEAN", "TRAIN",
+                                               "ARENA",  "LINK", "BOOK",  "TANK",  "CLOCK"};
+static const char *const STAT_NAME[4] = {"HP", "ATK", "DEF", "SPD"};
+static const char *const STAGE_NAME[] = {"EMPTY", "LARVA", "PUPA", "ADULT", "DEAD"};
+static const char *const LEAGUE_NAME[5] = {"VILLAGE", "MARKET", "JUNGLE", "NORTH", "GOLD RING"};
+
+// ---- link packets: [0xB7, type, round, len, data..., checksum] ----
+enum : uint8_t { PK_HELLO = 1, PK_PICK = 2 };
+constexpr uint8_t PK_START = 0xB7;
+
+// ---------------------------------------------------------------- dates
+static int64_t daysFromCivil(int y, int m, int d) {
+  y -= m <= 2;
+  int64_t era = (y >= 0 ? y : y - 399) / 400;
+  unsigned yoe = (unsigned)(y - era * 400);
+  unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return era * 146097 + (int64_t)doe - 719468;
+}
+
+void dateOf(uint32_t t, int &y, int &mo, int &d, int &h, int &mi) {
+  int64_t z = t / 86400 + 719468;
+  uint32_t secs = t % 86400;
+  h = secs / 3600;
+  mi = (secs / 60) % 60;
+  int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+  unsigned doe = (unsigned)(z - era * 146097);
+  unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  int yy = (int)(yoe + era * 400);
+  unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  unsigned mp = (5 * doy + 2) / 153;
+  d = (int)(doy - (153 * mp + 2) / 5 + 1);
+  mo = (int)(mp < 10 ? mp + 3 : mp - 9);
+  y = yy + (mo <= 2);
+}
+
+uint32_t makeTime(int y, int mo, int d, int h, int mi) {
+  return (uint32_t)(daysFromCivil(y, mo, d) * 86400 + h * 3600 + mi * 60);
+}
+
+static void fmtDate(char *out, uint32_t t) {
+  int y, mo, d, h, mi;
+  dateOf(t, y, mo, d, h, mi);
+  sprintf(out, "%04d-%02d-%02d", y, mo, d);
+}
+
+static bool clockSet(uint32_t t) { return t > makeTime(2024, 1, 1, 0, 0); }
+
+// ---------------------------------------------------------------- core
+void App::begin(uint32_t now) {
+  ms = lastInput = sceneAt = now;
+  simNow();
+  if (!clockSet(p.now())) {
+    go(SC_CLOCK);
+    say("SET THE CLOCK", "FIRST", 2500);
+  }
+}
+
+void App::go(Scene s) {
+  scene = s;
+  sel = 0;
+  page = 0;
+  sceneAt = ms;
+}
+
+void App::say(const char *a, const char *b, uint32_t dur) {
+  snprintf(msg[0], sizeof(msg[0]), "%s", a);
+  snprintf(msg[1], sizeof(msg[1]), "%s", b);
+  msgUntil = ms + dur;
+}
+
+void App::simNow() {
+  uint8_t ev = worldCatchUp(w, p.now(), p.random32());
+  alerts = ev;
+  if (ev & AL_DIED) p.beep(330, 400);
+  else if (ev & AL_EVOLVE) p.beep(1760, 200);
+}
+
+void App::notify(uint8_t a) {
+  alerts = a;
+  lastInput = ms;
+}
+
+bool App::idle(uint32_t now) const {
+  if (scene == SC_BATTLE || scene == SC_LINK_WAIT || scene == SC_TRAIN) return false;
+  return now - lastInput > 30000;
+}
+
+void App::update(uint32_t now, uint8_t pressed) {
+  ms = now;
+  if (pressed) {
+    lastInput = ms;
+    p.beep(2400, 12);
+  }
+  if (ms - lastSim > 5000) {  // keep the world ticking while the screen is on
+    lastSim = ms;
+    simNow();
+  }
+  if (msgUntil > ms && pressed && scene != SC_BATTLE && scene != SC_TRAIN) {
+    msgUntil = 0;  // any button dismisses a message
+    return;
+  }
+  Beetle &b = cur();
+
+  switch (scene) {
+    case SC_HOME:
+      if (pressed & BTN_A) menu = (menu + 1) % M_COUNT;
+      if (pressed & BTN_B) {
+        if (menu < 0) menu = 0;
+        else doMenu((MenuItem)menu);
+      }
+      if (pressed & BTN_C) {
+        if (menu >= 0) menu = -1;
+        else w.active = (w.active + 1) % SLOTS;  // quick switch between tanks
+      }
+      break;
+
+    case SC_STATUS:
+      if (pressed & BTN_A) page = (page + 1) % 2;
+      if (pressed & (BTN_B | BTN_C)) go(SC_HOME);
+      break;
+
+    case SC_FOOD:
+      if (pressed & BTN_A) sel = (sel + 1) % FOOD_COUNT;
+      if (pressed & BTN_C) go(SC_HOME);
+      if (pressed & BTN_B) {
+        feedLarva(b, (Food)sel);
+        p.save(w);
+        go(SC_HOME);
+        say("FED", FOODS[sel].name);
+        p.beep(1500, 60);
+      }
+      break;
+
+    case SC_TRAIN_PICK:
+      if (pressed & BTN_A) sel = (sel + 1) % 4;
+      if (pressed & BTN_C) go(SC_HOME);
+      if (pressed & BTN_B) {
+        trainStat = sel;
+        startTraining();
+      }
+      break;
+
+    case SC_TRAIN: {
+      float speed = 0.012f + trainRound * 0.003f + (trainStat == 3 ? 0.003f : 0);
+      trainPos += trainDir * speed * 1.6f;
+      if (trainPos > 1) { trainPos = 1; trainDir = -1; }
+      if (trainPos < 0) { trainPos = 0; trainDir = 1; }
+      if ((pressed & BTN_B) && ms > trainFlashUntil) {
+        trainLastHit = fabsf(trainPos - trainZone) <= trainZoneW / 2;
+        if (trainLastHit) {
+          trainHits++;
+          p.beep(1800, 50);
+        } else {
+          p.beep(300, 80);
+        }
+        trainFlashUntil = ms + 500;
+        trainRound++;
+        trainZone = 0.2f + (p.random32() % 60) / 100.0f;
+        trainZoneW = 0.22f - trainRound * 0.025f;
+        if (trainRound >= 5) {
+          trainGain = applyTraining(b, trainStat, trainHits);
+          p.save(w);
+          go(SC_TRAIN_DONE);
+        }
+      }
+      if (pressed & BTN_C) go(SC_HOME);  // giving up still costs nothing
+      break;
+    }
+
+    case SC_TRAIN_DONE:
+      if (pressed) go(SC_HOME);
+      break;
+
+    case SC_ARENA:
+      if (pressed & BTN_A) sel = (sel + 1) % (w.league < 5 ? w.league + 1 : 5);
+      if (pressed & BTN_C) go(SC_HOME);
+      if (pressed & BTN_B) {
+        league = sel;
+        startBattle(false, false, p.random32(), nullptr);
+      }
+      break;
+
+    case SC_LINK_ROLE:
+      if (pressed & BTN_A) sel = (sel + 1) % 4;
+      if (pressed & BTN_C) go(SC_HOME);
+      if (pressed & BTN_B) {
+        host = (sel % 2) == 0;
+        wireless = sel < 2;
+        p.linkBegin(host, wireless);
+        rxN = 0;
+        gotHello = false;
+        lastRx = ms;
+        battleSeed = p.random32() | 1;
+        go(SC_LINK_WAIT);
+      }
+      break;
+
+    case SC_LINK_WAIT:
+      linkPoll();
+      if (scene != SC_LINK_WAIT) break;
+      if (host && ms - lastTx > 300) sendHello();
+      if (pressed & BTN_C) {
+        p.linkEnd();
+        go(SC_HOME);
+      }
+      break;
+
+    case SC_BATTLE:
+      updateBattle(pressed);
+      break;
+
+    case SC_BATTLE_END:
+      if (pressed && ms - sceneAt > 800) go(SC_HOME);
+      break;
+
+    case SC_BOOK:
+      if (pressed & BTN_A && w.bookCount) sel = (sel + 1) % w.bookCount;
+      if (pressed & (BTN_B | BTN_C)) go(SC_HOME);
+      break;
+
+    case SC_TANK:
+      if (pressed & BTN_A) sel = (sel + 1) % SLOTS;
+      if (pressed & BTN_C) go(SC_HOME);
+      if (pressed & BTN_B) {
+        Beetle &t = w.slot[sel];
+        if (t.stage == EMPTY) {
+          w.active = sel;
+          go(SC_NEW);
+        } else if (t.stage == DEAD) {
+          archiveDead(w, sel);  // already written in the book when it died
+          p.save(w);
+          say("LAID TO REST", "SEE BOOK");
+        } else {
+          w.active = sel;
+          go(SC_HOME);
+        }
+      }
+      break;
+
+    case SC_NEW:
+      if (pressed & BTN_A) sel = (sel + 1) % SPECIES_COUNT;
+      if (pressed & BTN_C) go(SC_TANK);
+      if (pressed & BTN_B) {
+        startLarva(cur(), sel, p.random32() % NAME_COUNT, p.now());
+        p.save(w);
+        go(SC_HOME);
+        say("NEW LARVA!", NAMES[cur().nameIdx]);
+        p.beep(1760, 120);
+      }
+      break;
+
+    case SC_CLOCK:
+      if (page == 0 && sel == 0 && ms - sceneAt < 50) {
+        int y, mo, d, h, mi;
+        uint32_t t = p.now();
+        if (!clockSet(t)) t = makeTime(2026, 1, 1, 12, 0);
+        dateOf(t, y, mo, d, h, mi);
+        clk[0] = y; clk[1] = mo; clk[2] = d; clk[3] = h; clk[4] = mi;
+        page = 1;
+      }
+      if (pressed & BTN_A) {
+        static const int lo[5] = {2024, 1, 1, 0, 0}, hi[5] = {2099, 12, 31, 23, 59};
+        clk[sel]++;
+        if (clk[sel] > hi[sel]) clk[sel] = lo[sel];
+      }
+      if (pressed & BTN_B) {
+        if (sel < 4) sel++;
+        else {
+          uint32_t t = makeTime(clk[0], clk[1], clk[2], clk[3], clk[4]);
+          bool first = !clockSet(p.now());
+          p.setTime(t);
+          if (first) w.lastSim = t;  // don't simulate the years before the clock was set
+          p.save(w);
+          go(SC_HOME);
+          say("CLOCK SET");
+        }
+      }
+      if (pressed & BTN_C) {
+        if (sel > 0) sel--;
+        else go(SC_HOME);
+      }
+      break;
+
+    case SC_CONFIRM:
+      if (pressed & BTN_A) sel = !sel;
+      if (pressed & BTN_C) go(SC_HOME);
+      if (pressed & BTN_B) {
+        if (sel == 1) {
+          bool died = cleanTank(w, b, p.now(), p.random32());
+          p.save(w);
+          go(SC_HOME);
+          if (died) say("OH NO...", CAUSE_NAME[b.cause], 3000);
+          else say("CLEANED");
+        } else {
+          go(SC_HOME);
+        }
+      }
+      break;
+  }
+}
+
+void App::doMenu(MenuItem m) {
+  Beetle &b = cur();
+  switch (m) {
+    case M_STATUS:
+      if (b.stage == EMPTY) say("TANK IS EMPTY", "USE TANK MENU");
+      else go(SC_STATUS);
+      break;
+    case M_FEED:
+      if (b.stage == LARVA) {
+        go(SC_FOOD);
+        sel = b.food;
+      } else if (b.stage == ADULT) {
+        feedJelly(b);
+        p.save(w);
+        say("JELLY! YUM", "");
+        p.beep(1500, 60);
+      } else say("CAN'T EAT NOW");
+      break;
+    case M_WATER:
+      if (b.stage == LARVA) {
+        waterLarva(b);
+        p.save(w);
+        say("MISTED", b.moist > 88 ? "TOO WET!" : "");
+      } else say("NO NEED");
+      break;
+    case M_CLEAN:
+      if (b.stage == LARVA || b.stage == PUPA) {
+        go(SC_CONFIRM);
+      } else if (b.stage == ADULT) {
+        cleanTank(w, b, p.now(), 0);
+        p.save(w);
+        say("CLEANED");
+      } else say("NOTHING TO DO");
+      break;
+    case M_TRAIN:
+      if (b.stage != ADULT) say("ADULTS ONLY");
+      else if (b.stamina < 1) say("TOO TIRED", "REST A WHILE");
+      else if (b.hunger > 85) say("TOO HUNGRY", "FEED JELLY");
+      else if (b.injury >= 60) say("TOO HURT", "LET IT HEAL");
+      else go(SC_TRAIN_PICK);
+      break;
+    case M_ARENA:
+    case M_LINK: {
+      uint8_t ready[SLOTS];
+      if (readyAdults(w, ready) < TEAM) {
+        say("NEED 3 ADULTS", "READY TO FIGHT", 2200);
+        break;
+      }
+      go(m == M_ARENA ? SC_ARENA : SC_LINK_ROLE);
+      break;
+    }
+    case M_BOOK:
+      if (!w.bookCount) say("BOOK IS EMPTY");
+      else {
+        go(SC_BOOK);
+        sel = w.bookCount - 1;
+      }
+      break;
+    case M_TANK:
+      go(SC_TANK);
+      sel = w.active;
+      break;
+    case M_CLOCK:
+      go(SC_CLOCK);
+      break;
+    default:
+      break;
+  }
+  menu = -1;
+}
+
+void App::startTraining() {
+  trainRound = trainHits = 0;
+  trainPos = 0;
+  trainDir = 1;
+  trainZone = 0.5f;
+  trainZoneW = 0.22f;
+  trainFlashUntil = 0;
+  go(SC_TRAIN);
+}
+
+// ---------------------------------------------------------------- battle
+void App::startBattle(bool isLink, bool isHost, uint32_t seed, const FighterWire *opp) {
+  linked = isLink;
+  mySide = isLink && !isHost ? 1 : 0;
+  battleStart(bt, seed);
+  uint8_t ready[SLOTS];
+  readyAdults(w, ready);
+  for (int i = 0; i < TEAM; i++) bt.t[mySide][i] = fighterFromBeetle(w.slot[ready[i]], ready[i]);
+  uint32_t r = seed ^ 0xA5A5A5A5u;
+  for (int i = 0; i < TEAM; i++)
+    bt.t[1 - mySide][i] = opp ? fighterFromWire(opp[i]) : cpuFighter(r, league);
+  lastPickRound = 0;
+  resultText = 0;
+  go(SC_BATTLE);
+  nextBattleRound();
+}
+
+void App::nextBattleRound() {
+  makeReel(bt.t[mySide][bt.act[mySide]], reel);
+  reelPos = (float)(p.random32() % REEL);
+  spinning = true;
+  havePick[0] = havePick[1] = false;
+  bt.evN = 0;
+  evShown = 0;
+}
+
+void App::updateBattle(uint8_t pressed) {
+  if (linked) linkPoll();
+  if (scene != SC_BATTLE) return;
+  const Fighter &me = bt.t[mySide][bt.act[mySide]];
+  if (spinning) {
+    reelPos += reelSpeed(me) / 30.0f;
+    if (reelPos >= REEL) reelPos -= REEL;
+    if (pressed & BTN_B) {
+      spinning = false;
+      Symbol s = reel[((int)(reelPos + 0.5f)) % REEL];
+      pick[mySide] = s;
+      havePick[mySide] = true;
+      p.beep(1200, 40);
+      if (!linked) {
+        // CPU stops its own reel at a random cell
+        Symbol cr[REEL];
+        makeReel(bt.t[1 - mySide][bt.act[1 - mySide]], cr);
+        pick[1 - mySide] = cr[p.random32() % REEL];
+        havePick[1 - mySide] = true;
+      } else {
+        lastPickRound = bt.round + 1;
+        lastPickSym = s;
+        uint8_t d = s;
+        linkSend(PK_PICK, (uint8_t)lastPickRound, &d, 1);
+      }
+    }
+    return;
+  }
+  if (havePick[0] && havePick[1] && bt.evN == 0 && evShown == 0) {
+    battleRound(bt, pick[0], pick[1]);
+    evAt = ms;
+    if (bt.evN == 0) evShown = 1;  // nothing happened (both guarded)
+  }
+  if (!(havePick[0] && havePick[1])) {
+    // waiting for the other device: resend our pick now and then
+    if (linked && ms - lastTx > 250) {
+      uint8_t d = lastPickSym;
+      linkSend(PK_PICK, (uint8_t)lastPickRound, &d, 1);
+    }
+    if (linked && ms - lastRx > 15000) {
+      resultText = 3;
+      p.linkEnd();
+      go(SC_BATTLE_END);
+    }
+    return;
+  }
+  // step through hit events
+  if (ms - evAt > 900) {
+    evAt = ms;
+    if (evShown < bt.evN) {
+      const HitEvent &e = bt.ev[evShown];
+      if (e.dmg > 0) p.beep(e.side == mySide ? 900 : 500, 40);
+      evShown++;
+    } else {
+      if (bt.winner >= 0) finishBattle();
+      else nextBattleRound();
+    }
+  }
+}
+
+void App::finishBattle() {
+  bool won = bt.winner == mySide;
+  resultText = won ? 1 : 2;
+  deathN = 0;
+  uint32_t now = p.now();
+  for (int i = 0; i < TEAM; i++) {
+    const Fighter &f = bt.t[mySide][i];
+    if (f.slot < 0) continue;
+    Beetle &b = w.slot[f.slot];
+    if (b.stage != ADULT) continue;
+    float lost = 1.0f - (float)(f.hp < 0 ? 0 : f.hp) / (float)f.maxHp;
+    float add = f.hp <= 0 ? 45 : lost * 35;
+    if (linked) add *= 0.5f;  // friendly link battles are gentler
+    b.injury = b.injury + add > 100 ? 100 : b.injury + add;
+    b.hunger = b.hunger + 10 > 100 ? 100 : b.hunger + 10;
+    if (won) b.wins++;
+    else b.losses++;
+    // Arena knock-outs can be fatal. Friendly link battles never kill.
+    if (!linked && f.hp <= 0) {
+      int chance = 8 + (int)(b.injury / 4);
+      if ((int)(p.random32() % 100) < chance) {
+        killBeetle(w, b, C_BATTLE, now);
+        if (deathN < 3) snprintf(deaths[deathN++], sizeof(deaths[0]), "%s", NAMES[b.nameIdx]);
+      }
+    }
+  }
+  if (!linked && won && league == w.league && w.league < 5) w.league++;
+  if (linked) p.linkEnd();
+  p.save(w);
+  p.beep(won ? 1760 : 220, won ? 300 : 500);
+  go(SC_BATTLE_END);
+}
+
+// ---------------------------------------------------------------- link
+void App::linkSend(uint8_t type, uint8_t round, const uint8_t *data, uint8_t n) {
+  uint8_t buf[40];
+  buf[0] = PK_START;
+  buf[1] = type;
+  buf[2] = round;
+  buf[3] = n;
+  uint8_t sum = type + round + n;
+  for (int i = 0; i < n; i++) {
+    buf[4 + i] = data[i];
+    sum += data[i];
+  }
+  buf[4 + n] = sum;
+  p.linkWrite(buf, 5 + n);
+  lastTx = ms;
+}
+
+void App::sendHello() {
+  uint8_t d[4 + TEAM * sizeof(FighterWire)];
+  memcpy(d, &battleSeed, 4);
+  uint8_t ready[SLOTS];
+  readyAdults(w, ready);
+  for (int i = 0; i < TEAM; i++) {
+    FighterWire fw = wireFromFighter(fighterFromBeetle(w.slot[ready[i]], ready[i]));
+    memcpy(d + 4 + i * sizeof(FighterWire), &fw, sizeof(FighterWire));
+  }
+  linkSend(PK_HELLO, 0, d, sizeof(d));
+}
+
+void App::linkPoll() {
+  uint8_t tmp[32];
+  int n;
+  while ((n = p.linkRead(tmp, sizeof(tmp))) > 0) {
+    for (int i = 0; i < n; i++) {
+      if (rxN == 0 && tmp[i] != PK_START) continue;
+      if (rxN < sizeof(rx)) rx[rxN++] = tmp[i];
+      if (rxN >= 4) {
+        uint8_t len = rx[3];
+        if (len > sizeof(rx) - 5) {
+          rxN = 0;
+          continue;
+        }
+        if (rxN == 5 + len) {
+          uint8_t sum = rx[1] + rx[2] + rx[3];
+          for (int k = 0; k < len; k++) sum += rx[4 + k];
+          if (sum == rx[4 + len]) {
+            lastRx = ms;
+            onPacket(rx[1], rx[2], rx + 4, len);
+          }
+          rxN = 0;
+        }
+      }
+    }
+  }
+}
+
+void App::onPacket(uint8_t type, uint8_t round, const uint8_t *data, uint8_t n) {
+  if (type == PK_HELLO && n == 4 + TEAM * sizeof(FighterWire)) {
+    FighterWire opp[TEAM];
+    memcpy(opp, data + 4, sizeof(opp));
+    if (scene == SC_LINK_WAIT) {
+      if (!host) {
+        memcpy(&battleSeed, data, 4);  // guest uses the host's seed
+        sendHello();
+      }
+      startBattle(true, host, battleSeed, opp);
+    } else if (scene == SC_BATTLE && !host && bt.round == 0) {
+      sendHello();  // host missed our hello, say it again
+    }
+  } else if (type == PK_PICK && n == 1 && scene == SC_BATTLE) {
+    uint8_t want = (uint8_t)(bt.round + 1);
+    if (round == want && !havePick[1 - mySide] && data[0] < S_COUNT) {
+      pick[1 - mySide] = (Symbol)data[0];
+      havePick[1 - mySide] = true;
+    } else if (round == (uint8_t)lastPickRound && lastPickRound > 0) {
+      // the other side may still be waiting for our pick for this round
+      uint8_t d = lastPickSym;
+      linkSend(PK_PICK, (uint8_t)lastPickRound, &d, 1);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- drawing
+static void frame(Gfx &g, uint16_t bg) {
+  g.fill(C_BLACK);
+  g.fillCircle(CENTER, CENTER, 119, bg);
+}
+
+static void panel(Gfx &g, const char *a, const char *b) {
+  g.roundRect(30, 92, 180, 56, 10, C_PANEL);
+  g.text(CENTER, b[0] ? 102 : 113, a, C_TEXT, 2, MIDDLE);
+  if (b[0]) g.text(CENTER, 126, b, C_GOLD, 2, MIDDLE);
+}
+
+void App::drawList(Gfx &g, const char *title, const char *const *items, int n, int selIdx) {
+  frame(g, C_BG);
+  g.text(CENTER, 30, title, C_GOLD, 2, MIDDLE);
+  int y0 = CENTER - (n * 26) / 2 + 8;
+  for (int i = 0; i < n; i++) {
+    bool s = i == selIdx;
+    if (s) g.roundRect(40, y0 + i * 26 - 5, 160, 24, 6, C_PANEL);
+    g.text(CENTER, y0 + i * 26, items[i], s ? C_TEXT : C_DIM, 2, MIDDLE);
+  }
+  g.text(CENTER, 212, "A:NEXT B:OK", C_DIM, 1, MIDDLE);
+}
+
+void App::draw(Gfx &g) {
+  switch (scene) {
+    case SC_HOME: drawHome(g); break;
+    case SC_STATUS: drawStatus(g); break;
+    case SC_FOOD: {
+      const char *items[FOOD_COUNT];
+      for (int i = 0; i < FOOD_COUNT; i++) items[i] = FOODS[i].name;
+      drawList(g, "FOOD", items, FOOD_COUNT, sel);
+      const char *hint[FOOD_COUNT] = {"+HP", "+DEF", "+ATK", "FAST +ATK HOT!"};
+      g.text(CENTER, 186, hint[sel], C_GREEN, 1, MIDDLE);
+      if (sel == SPECIES[cur().species].pref) g.text(CENTER, 196, "FAVOURITE", C_GOLD, 1, MIDDLE);
+      break;
+    }
+    case SC_TRAIN_PICK: {
+      const char *items[4] = {"HP: PUSH-UP", "ATK: LOG PULL", "DEF: SHELL", "SPD: DASH"};
+      drawList(g, "TRAIN", items, 4, sel);
+      char buf[24];
+      Beetle &b = cur();
+      snprintf(buf, sizeof(buf), "+%d/%d  STAMINA %d", b.trained[sel], trainingCap(b, sel), (int)b.stamina);
+      g.text(CENTER, 190, buf, C_GREEN, 1, MIDDLE);
+      break;
+    }
+    case SC_TRAIN: drawTrain(g); break;
+    case SC_TRAIN_DONE: {
+      frame(g, C_BG);
+      drawBeetle(g, cur(), CENTER, 84, 2, (ms / 300) & 1);
+      char buf[24];
+      snprintf(buf, sizeof(buf), "HITS %d/5", trainHits);
+      g.text(CENTER, 150, buf, C_TEXT, 2, MIDDLE);
+      if (trainGain) snprintf(buf, sizeof(buf), "%s +%d", STAT_NAME[trainStat], trainGain);
+      else snprintf(buf, sizeof(buf), trainHits < 3 ? "NO GAIN" : "MAXED OUT");
+      g.text(CENTER, 176, buf, trainGain ? C_GOLD : C_DIM, 2, MIDDLE);
+      break;
+    }
+    case SC_ARENA: {
+      int n = w.league < 5 ? w.league + 1 : 5;
+      const char *items[5];
+      for (int i = 0; i < n; i++) items[i] = LEAGUE_NAME[i];
+      drawList(g, "ARENA", items, n, sel);
+      break;
+    }
+    case SC_LINK_ROLE: {
+      const char *items[4] = {"AIR HOST", "AIR JOIN", "CABLE HOST", "CABLE JOIN"};
+      drawList(g, "LINK BATTLE", items, 4, sel);
+      g.text(CENTER, 190, "ONE HOST, ONE JOIN", C_DIM, 1, MIDDLE);
+      break;
+    }
+    case SC_LINK_WAIT: {
+      frame(g, C_BG);
+      int dots = (ms / 400) % 4;
+      g.arc(CENTER, CENTER, 100, 6, dots * 90.0f, dots * 90.0f + 60, C_GOLD);
+      g.text(CENTER, 100, host ? "HOSTING" : "JOINING", C_TEXT, 2, MIDDLE);
+      g.text(CENTER, 126, wireless ? "HOLD DEVICES CLOSE" : "PLUG IN CABLE", C_DIM, 1, MIDDLE);
+      g.text(CENTER, 150, "C: CANCEL", C_DIM, 1, MIDDLE);
+      break;
+    }
+    case SC_BATTLE: drawBattle(g); break;
+    case SC_BATTLE_END: {
+      frame(g, C_BG);
+      const char *t = resultText == 1 ? "YOU WIN!" : resultText == 2 ? "YOU LOSE" : "LINK LOST";
+      g.text(CENTER, 64, t, resultText == 1 ? C_GOLD : C_RED, 3, MIDDLE);
+      if (resultText == 3) {
+        g.text(CENTER, 110, "NO HARM DONE", C_DIM, 2, MIDDLE);
+      } else {
+        for (int i = 0; i < TEAM; i++) {
+          const Fighter &f = bt.t[mySide][i];
+          char buf[24];
+          bool dead = f.slot >= 0 && w.slot[f.slot].stage == DEAD;
+          snprintf(buf, sizeof(buf), "%-7s %s", NAMES[f.nameIdx],
+                   dead ? "DIED" : f.hp <= 0 ? "HURT" : "OK");
+          g.text(CENTER, 108 + i * 22, buf, dead ? C_RED : f.hp <= 0 ? C_GOLD : C_GREEN, 2, MIDDLE);
+        }
+        if (resultText == 1 && !linked) g.text(CENTER, 184, "LEAGUE CLEARED", C_GOLD, 1, MIDDLE);
+      }
+      break;
+    }
+    case SC_BOOK: drawBook(g); break;
+    case SC_TANK: drawTank(g); break;
+    case SC_NEW: {
+      frame(g, C_BG);
+      const Species &s = SPECIES[sel];
+      g.text(CENTER, 24, "CHOOSE LARVA", C_DIM, 1, MIDDLE);
+      drawSpecies(g, sel, CENTER, 92, 2, 0, false, false);
+      g.text(CENTER, 150, s.name, C_TEXT, 2, MIDDLE);
+      g.roundRect(CENTER - 30, 170, 60, 16, 6, EL_COLOR[s.el]);
+      g.text(CENTER, 175, EL_NAME[s.el], C_BLACK, 1, MIDDLE);
+      char buf[28];
+      snprintf(buf, sizeof(buf), "HP%d A%d D%d S%d", s.hp, s.atk, s.def, s.spd);
+      g.text(CENTER, 194, buf, C_DIM, 1, MIDDLE);
+      snprintf(buf, sizeof(buf), "LIKES %s", FOODS[s.pref].name);
+      g.text(CENTER, 206, buf, C_GREEN, 1, MIDDLE);
+      break;
+    }
+    case SC_CLOCK: {
+      frame(g, C_BG);
+      g.text(CENTER, 40, "SET CLOCK", C_GOLD, 2, MIDDLE);
+      char buf[24];
+      snprintf(buf, sizeof(buf), "%04d-%02d-%02d", clk[0], clk[1], clk[2]);
+      g.text(CENTER, 92, buf, C_TEXT, 3, MIDDLE);
+      snprintf(buf, sizeof(buf), "%02d:%02d", clk[3], clk[4]);
+      g.text(CENTER, 132, buf, C_TEXT, 3, MIDDLE);
+      // underline the field being edited
+      static const int fx[5] = {-87, -15, 39, -42, 12}, fw[5] = {69, 33, 33, 33, 33};
+      int fy = sel < 3 ? 116 : 156;
+      g.fillRect(CENTER + fx[sel], fy, fw[sel], 3, C_GOLD);
+      g.text(CENTER, 184, "A:+1  B:NEXT  C:BACK", C_DIM, 1, MIDDLE);
+      break;
+    }
+    case SC_CONFIRM: {
+      frame(g, C_BG);
+      bool pupa = cur().stage == PUPA;
+      g.text(CENTER, 60, pupa ? "DISTURB PUPA?" : "DIG UP SOIL?", C_GOLD, 2, MIDDLE);
+      g.text(CENTER, 86, pupa ? "IT MAY DIE" : "LARVA GETS STRESSED", C_DIM, 1, MIDDLE);
+      const char *items[2] = {"NO", "YES"};
+      for (int i = 0; i < 2; i++) {
+        if (sel == i) g.roundRect(60, 112 + i * 30, 120, 24, 6, C_PANEL);
+        g.text(CENTER, 117 + i * 30, items[i], sel == i ? C_TEXT : C_DIM, 2, MIDDLE);
+      }
+      break;
+    }
+  }
+  if (msgUntil > ms) panel(g, msg[0], msg[1]);
+}
+
+void App::drawHome(Gfx &g) {
+  Beetle &b = cur();
+  int frameN = (ms / 500) & 1;
+  frame(g, C_BG);
+  // soil
+  bool inSoil = b.stage == LARVA || b.stage == PUPA;
+  int soilY = inSoil ? 92 : 160;
+  for (int y = soilY; y < 240; y++) {
+    int dx = (int)sqrtf((float)(119 * 119 - (y - CENTER) * (y - CENTER)));
+    g.hline(CENTER - dx, y, dx * 2, y < soilY + 3 ? C_SOIL2 : C_SOIL);
+  }
+  for (int i = 0; i < 40; i++) {  // fixed soil specks
+    int x = 20 + (i * 53) % 200, y = soilY + 6 + (i * 37) % (236 - soilY);
+    int dx = x - CENTER, dy = y - CENTER;
+    if (dx * dx + dy * dy < 112 * 112) g.fillRect(x, y, 2, 2, C_SOIL2);
+  }
+  if (inSoil && b.stage == LARVA) {  // moisture tint
+    if (b.moist > 85) g.fillRect(40, soilY, 160, 2, C_BLUE);
+  }
+  // beetle
+  if (b.stage == EMPTY) {
+    g.text(CENTER, 104, "EMPTY TANK", C_DIM, 2, MIDDLE);
+    g.text(CENTER, 128, "MENU > TANK", C_DIM, 1, MIDDLE);
+  } else {
+    int cy = b.stage == ADULT ? 112 : b.stage == DEAD ? 120 : 140;
+    if (b.stage == ADULT) g.fillEllipse(CENTER, 166, 34, 6, shade(C_SOIL, 0.6f));
+    drawBeetle(g, b, CENTER, cy, b.stage == ADULT ? 2 : 2, frameN);
+  }
+  // top: clock + battery
+  uint32_t t = p.now();
+  char buf[24];
+  if (clockSet(t)) {
+    int y, mo, d, h, mi;
+    dateOf(t, y, mo, d, h, mi);
+    snprintf(buf, sizeof(buf), "%02d:%02d", h, mi);
+  } else snprintf(buf, sizeof(buf), "--:--");
+  g.text(CENTER, 14, buf, C_TEXT, 2, MIDDLE);
+  int bat = p.batteryPercent();
+  if (bat >= 0) {
+    g.fillRect(CENTER - 11, 34, 20, 8, C_DIM);
+    g.fillRect(CENTER + 9, 36, 2, 4, C_DIM);
+    g.fillRect(CENTER - 10, 35, (18 * bat) / 100, 6, bat < 20 ? C_RED : p.charging() ? C_GOLD : C_GREEN);
+  }
+  // left / right side: slot and name
+  snprintf(buf, sizeof(buf), "%d/%d", w.active + 1, SLOTS);
+  g.text(18, 116, buf, C_DIM, 1);
+  if (b.stage != EMPTY) {
+    snprintf(buf, sizeof(buf), "%s %s", NAMES[b.nameIdx], STAGE_NAME[b.stage]);
+    g.text(CENTER, 50, buf, C_GOLD, 1, MIDDLE);
+  }
+  // alerts
+  uint8_t a = alertsFor(b);
+  const char *al[6];
+  int an = 0;
+  if (a & AL_FOOD) al[an++] = "FOOD";
+  if (a & AL_WATER) al[an++] = b.moist > 88 ? "WET" : "WATER";
+  if (a & AL_DIRTY) al[an++] = "DIRTY";
+  if (a & AL_SICK) al[an++] = "SICK";
+  if (a & AL_HUNGRY) al[an++] = "HUNGRY";
+  if (b.stage == DEAD) al[an++] = "R.I.P.";
+  int ax = CENTER - (an * 46) / 2;
+  for (int i = 0; i < an && menu < 0; i++) {
+    uint16_t c = (frameN && b.stage != DEAD) ? C_RED : shade(C_RED, 0.7f);
+    g.roundRect(ax + i * 46, 192, 42, 14, 5, c);
+    g.text(ax + i * 46 + 21, 196, al[i], C_WHITE, 1, MIDDLE);
+  }
+  // menu
+  if (menu >= 0) {
+    g.roundRect(46, 178, 148, 30, 10, C_PANEL);
+    g.text(CENTER, 186, MENU_NAME[menu], C_TEXT, 2, MIDDLE);
+    for (int i = 0; i < M_COUNT; i++) {  // dots along the rim
+      float ang = (130 + i * 10.0f) * 3.14159f / 180;
+      int x = CENTER + (int)(sinf(ang) * 108), y = CENTER - (int)(cosf(ang) * 108);
+      g.fillCircle(x, y, i == menu ? 4 : 2, i == menu ? C_GOLD : C_DIM);
+    }
+  }
+}
+
+void App::drawStatus(Gfx &g) {
+  Beetle &b = cur();
+  frame(g, C_BG);
+  const Species &s = SPECIES[b.species];
+  char buf[32];
+  g.text(CENTER, 26, NAMES[b.nameIdx], C_GOLD, 2, MIDDLE);
+  g.text(CENTER, 46, s.name, C_DIM, 1, MIDDLE);
+  g.roundRect(CENTER - 26, 58, 52, 13, 5, EL_COLOR[s.el]);
+  g.text(CENTER, 61, EL_NAME[s.el], C_BLACK, 1, MIDDLE);
+  auto row = [&](int y, const char *label, float v, uint16_t c, const char *val) {
+    g.text(46, y, label, C_TEXT, 1);
+    g.bar(96, y, 70, 7, v, c, C_PANEL);
+    g.text(196, y, val, C_DIM, 1, RIGHT);
+  };
+  uint32_t now = p.now();
+  if (b.stage == LARVA || (b.stage == PUPA && page == 1)) {
+    snprintf(buf, sizeof(buf), "%d", (int)b.foodLeft);
+    row(84, "FOOD", b.foodLeft / 100, C_GREEN, buf);
+    snprintf(buf, sizeof(buf), "%d", (int)b.moist);
+    row(100, "MOIST", b.moist / 100, (b.moist < 30 || b.moist > 85) ? C_RED : C_BLUE, buf);
+    snprintf(buf, sizeof(buf), "%d", (int)b.dirt);
+    row(116, "DIRT", b.dirt / 100, b.dirt > 60 ? C_RED : C_DIM, buf);
+    snprintf(buf, sizeof(buf), "%d", (int)b.heat);
+    row(132, "HEAT", b.heat / 100, b.heat > 50 ? C_RED : C_GOLD, buf);
+    snprintf(buf, sizeof(buf), "%d%%", (int)b.growth);
+    row(148, "GROW", b.growth / 100, C_GOLD, buf);
+    snprintf(buf, sizeof(buf), "%d%%", (int)(careQuality(b) * 100));
+    row(164, "CARE", careQuality(b), C_GREEN, buf);
+    snprintf(buf, sizeof(buf), "FOOD: %s", FOODS[b.food].name);
+    g.text(CENTER, 184, buf, C_DIM, 1, MIDDLE);
+    snprintf(buf, sizeof(buf), "+HP%d +A%d +D%d +S%d", (int)b.gHp, (int)b.gAtk, (int)b.gDef, (int)b.gSpd);
+    g.text(CENTER, 198, buf, C_GREEN, 1, MIDDLE);
+  } else if (b.stage == PUPA) {
+    uint32_t left = b.stageAt + PUPA_TIME > now ? b.stageAt + PUPA_TIME - now : 0;
+    snprintf(buf, sizeof(buf), "HATCH IN %dH %02dM", (int)(left / 3600), (int)(left / 60 % 60));
+    g.text(CENTER, 110, buf, C_TEXT, 2, MIDDLE);
+    g.text(CENTER, 140, "DON'T DISTURB!", C_RED, 1, MIDDLE);
+  } else if (b.stage == ADULT) {
+    uint8_t v[4] = {b.hp, b.atk, b.def, b.spd};
+    uint8_t base[4] = {s.hp, s.atk, s.def, s.spd};
+    for (int i = 0; i < 4; i++) {
+      snprintf(buf, sizeof(buf), "%d", v[i]);
+      row(82 + i * 15, STAT_NAME[i], v[i] / (base[i] * 1.7f), v[i] >= base[i] ? C_GOLD : C_DIM, buf);
+    }
+    snprintf(buf, sizeof(buf), "%d", (int)b.hunger);
+    row(146, "HUNGER", b.hunger / 100, b.hunger > 70 ? C_RED : C_GREEN, buf);
+    snprintf(buf, sizeof(buf), "%d", (int)b.injury);
+    row(161, "INJURY", b.injury / 100, C_RED, buf);
+    snprintf(buf, sizeof(buf), "%d", (int)b.stamina);
+    row(176, "STAMINA", b.stamina / 3, C_BLUE, buf);
+    uint32_t age = (now - b.stageAt) / DAY;
+    snprintf(buf, sizeof(buf), "%dMM  DAY %d/%d  W%d L%d", b.sizeMm, (int)age + 1, s.lifeDays, b.wins, b.losses);
+    g.text(CENTER, 196, buf, C_DIM, 1, MIDDLE);
+  } else if (b.stage == DEAD) {
+    g.text(CENTER, 110, CAUSE_NAME[b.cause], C_RED, 2, MIDDLE);
+  }
+}
+
+void App::drawTrain(Gfx &g) {
+  frame(g, C_BG);
+  Beetle &b = cur();
+  static const char *const T[4] = {"PUSH-UP", "LOG PULL", "SHELL", "DASH"};
+  g.text(CENTER, 30, T[trainStat], C_GOLD, 2, MIDDLE);
+  char buf[16];
+  snprintf(buf, sizeof(buf), "%d/5", trainRound + 1 > 5 ? 5 : trainRound + 1);
+  g.text(CENTER, 52, buf, C_DIM, 1, MIDDLE);
+  drawBeetle(g, b, CENTER, 100, 1, (ms / 120) & 1);
+  // timing bar
+  int x0 = 40, wdt = 160, y = 150;
+  g.roundRect(x0 - 4, y - 4, wdt + 8, 22, 6, C_PANEL);
+  g.fillRect(x0 + (int)((trainZone - trainZoneW / 2) * wdt), y, (int)(trainZoneW * wdt), 14, C_GREEN);
+  int mx = x0 + (int)(trainPos * wdt);
+  g.fillRect(mx - 2, y - 6, 4, 26, C_TEXT);
+  for (int i = 0; i < 5; i++)
+    g.fillCircle(CENTER - 32 + i * 16, 188, 5, i < trainHits ? C_GOLD : (i < trainRound ? C_RED : C_PANEL));
+  if (ms < trainFlashUntil) g.text(CENTER, 124, trainLastHit ? "GOOD!" : "MISS", trainLastHit ? C_GOLD : C_RED, 2, MIDDLE);
+  else g.text(CENTER, 124, "PRESS B", C_DIM, 1, MIDDLE);
+}
+
+void App::drawBattle(Gfx &g) {
+  frame(g, rgb565(0x24, 0x18, 0x10));
+  g.fillEllipse(CENTER, CENTER, 110, 60, rgb565(0x3a, 0x28, 0x18));  // ring
+  int opp = 1 - mySide;
+  const Fighter &me = bt.t[mySide][bt.act[mySide]];
+  const Fighter &en = bt.t[opp][bt.act[opp]];
+  // who is being hit right now?
+  int shakeMe = 0, shakeEn = 0;
+  if (evShown > 0 && evShown <= bt.evN && ms - evAt < 300) {
+    const HitEvent &e = bt.ev[evShown - 1];
+    if (e.dmg > 0) {
+      if (e.side == mySide) shakeEn = ((ms / 50) & 1) ? 3 : -3;
+      else shakeMe = ((ms / 50) & 1) ? 3 : -3;
+    }
+  }
+  int f = (ms / 400) & 1;
+  if (en.hp > 0 || evShown < bt.evN) drawSpecies(g, en.species, CENTER + shakeEn, 46, 2, f, false, true);
+  if (me.hp > 0 || evShown < bt.evN) drawSpecies(g, me.species, CENTER + shakeMe, 194, 2, f, false, false);
+  // centre panel: enemy HP, reel / result, my HP
+  g.roundRect(34, 94, 172, 52, 10, C_PANEL);
+  auto hpBar = [&](const Fighter &ft, int y, int side) {
+    g.bar(70, y, 124, 5, (float)(ft.hp < 0 ? 0 : ft.hp) / ft.maxHp, ft.hp * 3 < ft.maxHp ? C_RED : C_GREEN,
+          C_BG);
+    for (int i = 0; i < TEAM; i++) {
+      bool alive = bt.t[side][i].hp > 0;
+      g.fillCircle(46 + i * 8, y + 2, 3, alive ? EL_COLOR[SPECIES[bt.t[side][i].species].el] : C_BG);
+    }
+  };
+  hpBar(en, 99, opp);
+  hpBar(me, 136, mySide);
+  if (spinning) {
+    int c = (int)reelPos;
+    float fr = reelPos - c;
+    for (int k = -1; k <= 1; k++) {
+      Symbol s = reel[(c + k + REEL) % REEL];
+      int x = CENTER + (int)((k - fr) * 62);
+      if (x < 50 || x > 190) continue;
+      bool mid = fabsf(k - fr) < 0.5f;
+      g.text(x, mid ? 113 : 117, SYMBOL_NAME[s], mid ? SYMBOL_COLOR[s] : shade(SYMBOL_COLOR[s], 0.45f), mid ? 2 : 1,
+             MIDDLE);
+    }
+    g.fillRect(CENTER - 1, 107, 2, 3, C_TEXT);
+  } else if (!(havePick[0] && havePick[1])) {
+    g.text(CENTER, 116, "WAITING...", C_DIM, 1, MIDDLE);
+  } else if (evShown > 0 && evShown <= bt.evN) {
+    const HitEvent &e = bt.ev[evShown - 1];
+    char buf[24];
+    if (e.dmg > 0) snprintf(buf, sizeof(buf), "%s %d%s", SYMBOL_NAME[e.sym], e.dmg, e.effective ? "!" : "");
+    else snprintf(buf, sizeof(buf), "%s", SYMBOL_NAME[e.sym]);
+    g.text(CENTER, 113, buf, e.side == mySide ? C_GOLD : C_RED, 2, MIDDLE);
+  }
+}
+
+void App::drawBook(Gfx &g) {
+  frame(g, rgb565(0x2a, 0x22, 0x18));
+  const BookEntry &e = w.book[sel];
+  char buf[32];
+  snprintf(buf, sizeof(buf), "BOOK %d/%d", sel + 1, w.bookCount);
+  g.text(CENTER, 18, buf, C_DIM, 1, MIDDLE);
+  if (e.reachedAdult) drawSpecies(g, e.species, CENTER, 70, 1, 0, false, false);
+  else {
+    Beetle tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    tmp.stage = DEAD;
+    drawBeetle(g, tmp, CENTER, 70, 1, 0);
+  }
+  g.text(CENTER, 104, NAMES[e.nameIdx], C_GOLD, 2, MIDDLE);
+  g.text(CENTER, 124, SPECIES[e.species].name, C_TEXT, 1, MIDDLE);
+  fmtDate(buf, e.born);
+  char b2[40];
+  snprintf(b2, sizeof(b2), "BORN %s", buf);
+  g.text(CENTER, 140, b2, C_DIM, 1, MIDDLE);
+  fmtDate(buf, e.died);
+  snprintf(b2, sizeof(b2), "DIED %s", buf);
+  g.text(CENTER, 152, b2, C_DIM, 1, MIDDLE);
+  g.text(CENTER, 166, CAUSE_NAME[e.cause], C_RED, 1, MIDDLE);
+  if (e.reachedAdult) {
+    snprintf(b2, sizeof(b2), "HP%d A%d D%d S%d", e.hp, e.atk, e.def, e.spd);
+    g.text(CENTER, 182, b2, C_TEXT, 1, MIDDLE);
+    snprintf(b2, sizeof(b2), "%dMM  W%d L%d", e.sizeMm, e.wins, e.losses);
+    g.text(CENTER, 196, b2, C_GOLD, 1, MIDDLE);
+  } else {
+    g.text(CENTER, 182, "DIED AS A LARVA", C_DIM, 1, MIDDLE);
+  }
+}
+
+void App::drawTank(Gfx &g) {
+  frame(g, C_BG);
+  g.text(CENTER, 22, "TANKS", C_GOLD, 2, MIDDLE);
+  static const int px[4] = {-50, 50, -50, 50}, py[4] = {-28, -28, 52, 52};
+  for (int i = 0; i < SLOTS; i++) {
+    int x = CENTER + px[i], y = CENTER + py[i];
+    if (sel == i) g.roundRect(x - 44, y - 38, 88, 76, 10, C_PANEL);
+    const Beetle &b = w.slot[i];
+    if (b.stage == EMPTY) {
+      g.text(x, y - 4, "+NEW", C_DIM, 1, MIDDLE);
+    } else {
+      drawBeetle(g, b, x, y - 6, 1, 0);
+      g.text(x, y + 26, STAGE_NAME[b.stage], b.stage == DEAD ? C_RED : C_TEXT, 1, MIDDLE);
+    }
+  }
+}
+
+}  // namespace bb

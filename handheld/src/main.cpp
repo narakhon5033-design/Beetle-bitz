@@ -1,0 +1,229 @@
+// Beetle Bitz handheld firmware for ESP32-C3 + GC9A01 round display.
+#include <Arduino.h>
+#include <Preferences.h>
+#include <esp_sleep.h>
+#include <WiFi.h>
+#include <driver/gpio.h>
+#include <esp_now.h>
+#include <esp_wifi.h>
+#include <sys/time.h>
+#include "core/app.h"
+#include "gc9a01.h"
+#include "hw_config.h"
+
+using namespace bb;
+
+static GC9A01 tft;
+static uint16_t frameBuf[SCREEN * SCREEN];  // 115 KB, byte-swapped RGB565
+static World world;
+static Preferences prefs;
+RTC_DATA_ATTR static uint8_t lastAlerts = 0;  // survives deep sleep
+
+struct FrameGfx : Gfx {
+  void fillRect(int x, int y, int w, int h, uint16_t c) override {
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (x + w > SCREEN) w = SCREEN - x;
+    if (y + h > SCREEN) h = SCREEN - y;
+    if (w <= 0 || h <= 0) return;
+    uint16_t sw = (uint16_t)((c >> 8) | (c << 8));
+    for (int yy = y; yy < y + h; yy++) {
+      uint16_t *row = frameBuf + yy * SCREEN + x;
+      for (int i = 0; i < w; i++) row[i] = sw;
+    }
+  }
+};
+static FrameGfx gfx;
+
+// Wireless link: ESP-NOW broadcast packets, locked to the first device that
+// answers. The radio is only switched on during a link battle.
+static uint8_t airBuf[256];
+static volatile uint16_t airHead = 0, airTail = 0;
+static uint8_t airPeer[6];
+static volatile bool airLocked = false;
+
+static void onAirRecv(const uint8_t *mac, const uint8_t *data, int len) {
+  if (airLocked && memcmp(mac, airPeer, 6) != 0) return;  // someone else's game
+  if (!airLocked) {
+    memcpy(airPeer, mac, 6);
+    airLocked = true;
+  }
+  for (int i = 0; i < len; i++) {
+    uint16_t next = (airHead + 1) % sizeof(airBuf);
+    if (next == airTail) break;  // full
+    airBuf[airHead] = data[i];
+    airHead = next;
+  }
+}
+
+struct DevicePlatform : Platform {
+  bool linkOn = false, air = false;
+  uint32_t now() override { return (uint32_t)time(nullptr); }
+  void setTime(uint32_t t) override {
+    timeval tv = {(time_t)t, 0};
+    settimeofday(&tv, nullptr);
+  }
+  void beep(uint16_t f, uint16_t ms) override { tone(PIN_BUZZER, f, ms); }
+  uint32_t random32() override { return esp_random(); }
+  void save(const World &w) override { prefs.putBytes("world", &w, sizeof(World)); }
+  int batteryPercent() override {
+    uint32_t mv = analogReadMilliVolts(PIN_BAT_ADC) * 2;  // 100k/100k divider
+    int pct = (int)((mv - 3300) * 100 / 900);              // 3.3 V empty, 4.2 V full
+    if (mv < 3300) pct = 0;
+    return pct > 100 ? 100 : pct;
+  }
+  bool charging() override { return analogReadMilliVolts(PIN_BAT_ADC) * 2 > 4250; }
+  void linkBegin(bool host, bool wireless) override {
+    air = wireless;
+    linkOn = true;
+    if (wireless) {
+      airHead = airTail = 0;
+      airLocked = false;
+      WiFi.mode(WIFI_STA);
+      esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE);
+      esp_now_init();
+      esp_now_register_recv_cb(onAirRecv);
+      esp_now_peer_info_t peer = {};
+      memset(peer.peer_addr, 0xFF, 6);
+      peer.channel = 1;
+      peer.encrypt = false;
+      esp_now_add_peer(&peer);
+      return;
+    }
+    // Host talks on the tip and listens on the ring, the guest the other way
+    // round, so a straight TRS cable works.
+    int tx = host ? PIN_LINK_TIP : PIN_LINK_RING;
+    int rx = host ? PIN_LINK_RING : PIN_LINK_TIP;
+    Serial1.begin(LINK_BAUD, SERIAL_8N1, rx, tx);
+  }
+  void linkEnd() override {
+    if (!linkOn) return;
+    if (air) {
+      esp_now_deinit();
+      WiFi.mode(WIFI_OFF);
+    } else {
+      Serial1.end();
+      pinMode(PIN_LINK_TIP, INPUT);
+      pinMode(PIN_LINK_RING, INPUT);
+    }
+    linkOn = false;
+  }
+  int linkRead(uint8_t *buf, int max) override {
+    if (!linkOn) return 0;
+    int n = 0;
+    if (air) {
+      while (n < max && airTail != airHead) {
+        buf[n++] = airBuf[airTail];
+        airTail = (airTail + 1) % sizeof(airBuf);
+      }
+      return n;
+    }
+    while (n < max && Serial1.available()) buf[n++] = (uint8_t)Serial1.read();
+    return n;
+  }
+  void linkWrite(const uint8_t *buf, int n) override {
+    if (!linkOn) return;
+    if (air) {
+      static const uint8_t bcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+      esp_now_send(bcast, buf, n);  // the game protocol resends lost packets
+    } else {
+      Serial1.write(buf, n);
+    }
+  }
+};
+static DevicePlatform plat;
+static App app(world, plat);
+
+static const uint8_t BTN_PINS[3] = {PIN_BTN_A, PIN_BTN_B, PIN_BTN_C};
+static uint8_t btnState = 0;
+static uint32_t btnChanged[3] = {0, 0, 0};
+
+static uint8_t readButtons() {
+  uint8_t pressed = 0;
+  uint32_t ms = millis();
+  for (int i = 0; i < 3; i++) {
+    bool down = digitalRead(BTN_PINS[i]) == LOW;
+    bool was = btnState & (1 << i);
+    if (down != was && ms - btnChanged[i] > 25) {  // debounce
+      btnChanged[i] = ms;
+      if (down) {
+        btnState |= (1 << i);
+        pressed |= (1 << i);
+      } else {
+        btnState &= ~(1 << i);
+      }
+    }
+  }
+  return pressed;
+}
+
+static void loadWorld() {
+  size_t n = prefs.getBytesLength("world");
+  if (n == sizeof(World)) prefs.getBytes("world", &world, sizeof(World));
+  if (n != sizeof(World) || world.magic != SAVE_MAGIC) worldInit(world, plat.now());
+}
+
+static void goToSleep() {
+  plat.linkEnd();
+  plat.save(world);
+  digitalWrite(PIN_TFT_BL, LOW);
+  tft.sleep(true);
+  uint64_t mask = 0;
+  for (int i = 0; i < 3; i++) {
+    gpio_pullup_en((gpio_num_t)BTN_PINS[i]);
+    gpio_pulldown_dis((gpio_num_t)BTN_PINS[i]);
+    mask |= 1ULL << BTN_PINS[i];
+  }
+  esp_deep_sleep_enable_gpio_wakeup(mask, ESP_GPIO_WAKEUP_GPIO_LOW);
+  esp_sleep_enable_timer_wakeup((uint64_t)WAKE_EVERY_MIN * 60ULL * 1000000ULL);
+  esp_deep_sleep_start();
+}
+
+void setup() {
+  for (int i = 0; i < 3; i++) pinMode(BTN_PINS[i], INPUT_PULLUP);
+  pinMode(PIN_TFT_BL, OUTPUT);
+  digitalWrite(PIN_TFT_BL, LOW);
+  pinMode(PIN_LINK_TIP, INPUT);
+  pinMode(PIN_LINK_RING, INPUT);
+  analogReadResolution(12);
+  prefs.begin("beetle", false);
+  loadWorld();
+
+  bool timerWake = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+  if (timerWake) {
+    // Background check: simulate, and only light the screen if something new
+    // needs attention (hungry, sick, evolved, died).
+    uint8_t a = worldCatchUp(world, plat.now(), esp_random());
+    uint8_t fresh = a & ~lastAlerts;
+    lastAlerts = a & ~(AL_EVOLVE | AL_DIED);
+    if (!fresh) {
+      plat.save(world);
+      goToSleep();
+    }
+    for (int i = 0; i < 3; i++) {
+      tone(PIN_BUZZER, 2000, 80);
+      delay(160);
+    }
+    app.notify(a);
+  }
+  tft.begin();
+  app.begin(millis());
+  app.draw(gfx);
+  tft.push(frameBuf);
+  digitalWrite(PIN_TFT_BL, HIGH);
+}
+
+void loop() {
+  static uint32_t lastFrame = 0;
+  uint32_t ms = millis();
+  if (ms - lastFrame < 33) return;  // ~30 fps
+  lastFrame = ms;
+  uint8_t pressed = readButtons();
+  app.update(ms, pressed);
+  app.draw(gfx);
+  tft.push(frameBuf);
+  if (app.idle(ms)) {
+    lastAlerts = alertsFor(world.slot[world.active]);
+    goToSleep();
+  }
+}

@@ -1,0 +1,108 @@
+// Screens and controls. Three buttons:
+//   A (left)  = next / move
+//   B (middle)= OK / stop the reel
+//   C (right) = back
+#pragma once
+#include <stdint.h>
+#include "battle.h"
+#include "game.h"
+#include "gfx.h"
+#include "platform.h"
+
+namespace bb {
+
+enum Scene : uint8_t {
+  SC_HOME, SC_STATUS, SC_FOOD, SC_TRAIN_PICK, SC_TRAIN, SC_TRAIN_DONE, SC_ARENA,
+  SC_LINK_ROLE, SC_LINK_WAIT, SC_BATTLE, SC_BATTLE_END, SC_BOOK, SC_TANK, SC_NEW,
+  SC_CLOCK, SC_CONFIRM
+};
+
+enum MenuItem : uint8_t {
+  M_STATUS, M_FEED, M_WATER, M_CLEAN, M_TRAIN, M_ARENA, M_LINK, M_BOOK, M_TANK, M_CLOCK, M_COUNT
+};
+
+class App {
+ public:
+  App(World &w, Platform &p) : w(w), p(p) {}
+  void begin(uint32_t ms);
+  // Call every frame with millis() and the buttons pressed since last call.
+  void update(uint32_t ms, uint8_t pressed);
+  void draw(Gfx &g);
+  // True when nothing is going on and the device may deep sleep.
+  bool idle(uint32_t ms) const;
+  // Called after waking from deep sleep with the alerts from catch-up.
+  void notify(uint8_t alerts);
+
+  Scene scene = SC_HOME;
+
+ private:
+  World &w;
+  Platform &p;
+  uint32_t ms = 0, lastInput = 0, lastSim = 0, sceneAt = 0;
+  int8_t menu = -1;
+  uint8_t sel = 0, page = 0;
+  char msg[2][24] = {{0}, {0}};
+  uint32_t msgUntil = 0;
+  uint8_t alerts = 0;
+
+  // training
+  uint8_t trainStat = 0, trainRound = 0, trainHits = 0, trainGain = 0;
+  float trainPos = 0, trainDir = 1, trainZone = 0.5f, trainZoneW = 0.2f;
+  uint32_t trainFlashUntil = 0;
+  bool trainLastHit = false;
+
+  // clock
+  int clk[5] = {2026, 1, 1, 12, 0};
+
+  // battle
+  Battle bt;
+  bool linked = false, host = false, wireless = true;
+  uint8_t mySide = 0, league = 0;
+  Symbol reel[REEL];
+  float reelPos = 0;
+  bool spinning = false, havePick[2] = {false, false};
+  Symbol pick[2];
+  uint8_t evShown = 0;
+  uint32_t evAt = 0;
+  uint32_t battleSeed = 0;
+  int8_t resultText = 0;  // 0 none, 1 win, 2 lose, 3 link lost
+  char deaths[3][14];
+  uint8_t deathN = 0;
+
+  // link
+  uint8_t rx[64];
+  uint8_t rxN = 0;
+  uint32_t lastTx = 0, lastRx = 0;
+  bool gotHello = false;
+  uint16_t lastPickRound = 0;
+  Symbol lastPickSym = S_MISS;
+
+  Beetle &cur() { return w.slot[w.active]; }
+  void go(Scene s);
+  void say(const char *a, const char *b = "", uint32_t dur = 1500);
+  void simNow();
+  void doMenu(MenuItem m);
+  void startTraining();
+  void startBattle(bool isLink, bool isHost, uint32_t seed, const FighterWire *opp);
+  void nextBattleRound();
+  void finishBattle();
+  void updateBattle(uint8_t pressed);
+  void linkSend(uint8_t type, uint8_t round, const uint8_t *data, uint8_t n);
+  void linkPoll();
+  void onPacket(uint8_t type, uint8_t round, const uint8_t *data, uint8_t n);
+  void sendHello();
+
+  void drawHome(Gfx &g);
+  void drawStatus(Gfx &g);
+  void drawBattle(Gfx &g);
+  void drawBook(Gfx &g);
+  void drawTank(Gfx &g);
+  void drawTrain(Gfx &g);
+  void drawList(Gfx &g, const char *title, const char *const *items, int n, int selIdx);
+};
+
+// date helpers (local time)
+void dateOf(uint32_t t, int &y, int &mo, int &d, int &h, int &mi);
+uint32_t makeTime(int y, int mo, int d, int h, int mi);
+
+}  // namespace bb
