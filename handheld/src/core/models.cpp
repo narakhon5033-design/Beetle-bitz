@@ -44,22 +44,29 @@ static const Shape3 JP[] = {
     TUBE(R_HORN, true, 1.0f, 0.5f, 3, {18, 0, 16}, {20, 2, 20}, {21.5f, 3, 23}),
     TUBE(R_HORN, true, 1.0f, 0.5f, 3, {18, 0, 16}, {16, 2, 20}, {14, 3, 22}),
 };
-// Thai kwang (Xylotrupes): chest horn and head horn curve toward each other
-// like a pincer, both forked at the tip.
+// Thai kwang (Xylotrupes gideon), modelled on a photo the owner sent: the
+// chest horn rises steeply from the pronotum, arches high, then hooks down and
+// forward to a forked tip; the head horn runs forward low and turns up to a
+// forked tip, so the two close like a pincer. Glossy black all over.
 static const Shape3 SG[] = {
-    TUBE(R_HORN, false, 1.5f, 0.8f, 4, {3, 0, 13}, {10, 0, 15}, {16, 0, 13}, {19, 0, 9}),
-    TUBE(R_HORN, true, 0.6f, 0.4f, 2, {19, 0, 9}, {20, 1.5f, 7}),
-    TUBE(R_HORN, false, 1.4f, 0.7f, 4, {9, 0, 1}, {15, 0, 0}, {19, 0, 3}, {20, 0, 6}),
-    TUBE(R_HORN, true, 0.6f, 0.4f, 2, {20, 0, 6}, {21, 1.5f, 7.5f}),
+    TUBE(R_HORN, false, 3.2f, 0.9f, 7, {2, 0, 12}, {7, 0, 17}, {12, 0, 21}, {18, 0, 22}, {23, 0, 20},
+         {25.5f, 0, 16.5f}, {26, 0, 14.5f}),
+    TUBE(R_HORN, true, 0.9f, 0.5f, 2, {26, 0, 14.5f}, {27, 2, 12.5f}),
+    TUBE(R_HORN, false, 2.4f, 0.9f, 5, {9, 0, 1}, {15, 0, 0}, {20, 0, 1}, {23.5f, 0, 4}, {25, 0, 7.5f}),
+    TUBE(R_HORN, true, 0.9f, 0.5f, 2, {25, 0, 7.5f}, {25, 2, 9.5f}),
 };
-// Caucasus (Chalcosoma caucasus): two long chest horns from the front corners
-// of the pronotum, bowing outward then back in and down; head horn sweeps up
-// between them with a tooth; very long front legs.
+// Caucasus (Chalcosoma caucasus), modelled on a photo the owner sent: two long
+// chest horns from the front corners of the pronotum climb high, bow outward,
+// then hook down and in at the tips; a small spike sits between them; the head
+// horn is long, sweeps forward and up with a tooth on top, and its tip turns
+// back. Very long front legs; dark pronotum, bronze-green sheen on the wings.
 static const Shape3 CC[] = {
-    TUBE(R_HORN, true, 1.8f, 0.6f, 6, {3, 6, 12}, {10, 10, 15}, {18, 11, 15}, {25, 9, 12}, {29, 6, 6},
-         {29, 5, 3}),
-    TUBE(R_HORN, false, 1.7f, 0.7f, 5, {10, 0, 1}, {15, 0, 0}, {20, 0, 3}, {23, 0, 8}, {24, 0, 11}),
-    TUBE(R_HORN, false, 0.8f, 0.4f, 2, {18, 0, 1.5f}, {19, 0, 4.5f}),
+    TUBE(R_HORN, true, 2.6f, 0.7f, 7, {3, 6, 12}, {8, 8, 18}, {14, 9.5f, 23}, {21, 9.5f, 25}, {27, 8, 23},
+         {31, 6, 18}, {32, 5, 14}),
+    TUBE(R_HORN, false, 1.2f, 0.5f, 2, {6, 0, 13}, {11, 0, 13}),
+    TUBE(R_HORN, false, 2.4f, 0.8f, 6, {10, 0, 1}, {17, 0, 0}, {23, 0, 3}, {27, 0, 9}, {29, 0, 15},
+         {28.5f, 0, 18}),
+    TUBE(R_HORN, false, 1.1f, 0.5f, 2, {20, 0, 2}, {21.5f, 0, 6}),
     TUBE(R_LEG, true, 1.0f, 0.6f, 3, {3, 5, 1}, {14, 12, 1}, {24, 14, -6}),  // long front legs
 };
 // Hercules (Dynastes hercules): chest horn as long as the body, golden hair
