@@ -68,7 +68,14 @@ class App {
   //   ORDER  press the shown A/B/C buttons in order (a wrong one misses)
   //   RPS    rock (A), paper (B), scissors (C) against the rival, no timer
   // The first three have 3 seconds, shown only as a shrinking bar.
-  enum Challenge : uint8_t { CH_SHAKE, CH_MASH, CH_ORDER, CH_RPS, CH_COUNT };
+  enum Challenge : uint8_t { CH_SHAKE, CH_MASH, CH_ORDER, CH_RPS, CH_COUNT, CH_SLIDE = CH_COUNT };
+  // Arena: pick a skill first. RAM plays the random challenge above; the
+  // strong skills (GRAB, the species' special) need a timing press on a
+  // sliding marker instead: the stronger the skill, the smaller and faster.
+  bool inSkill = false;
+  uint8_t skillSel = 0, skill = 0;  // 0 RAM, 1 GRAB, 2 special
+  float zoneC = 0.5f, zoneW = 0.25f, slideSpd = 1.0f;
+  float slidePos() const;
   Challenge chal = CH_SHAKE;
   bool inChal = false;
   uint8_t chalRes = 0;     // 0 playing, 1 done (hit / hand picked), 2 failed
@@ -131,6 +138,8 @@ class App {
   // desktop tests: restart this round's challenge as a given kind
   void forceChallenge(uint8_t c) {
     nextBattleRound();
+    inSkill = false;
+    skill = 0;
     chal = (Challenge)(c % CH_COUNT);
   }
   bool inChallenge() const { return scene == SC_BATTLE && inChal; }

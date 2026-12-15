@@ -539,6 +539,16 @@ void App::nextBattleRound() {
   havePick[0] = havePick[1] = false;
   bt.evN = 0;
   evShown = 0;
+  // arena fights start each round by choosing a skill
+  inSkill = !linked;
+  skill = 0;
+  if (inSkill) skillSel = 0;
+}
+
+float App::slidePos() const {
+  float ph = (ms - chalAt) / 1000.0f * slideSpd;
+  ph -= (int)ph;
+  return ph < 0.5f ? ph * 2 : 2 - ph * 2;  // back and forth
 }
 
 void App::endChallenge(bool ok) {
@@ -580,6 +590,10 @@ void App::submitPick() {
     return;
   }
   pick[mySide] = symFor(chalRes == 1, myQ);
+  if (!linked) {  // the arena: the chosen skill decides the move
+    bool ok = chalRes == 1;
+    pick[mySide] = !ok ? S_MISS : skill == 2 ? S_SPECIAL : skill == 1 ? S_GRAB : myQ >= 90 ? S_GRAB : S_TACKLE;
+  }
   power[mySide] = myQ;
   havePick[mySide] = true;
   if (!linked) {
@@ -602,6 +616,24 @@ void App::submitPick() {
 void App::updateBattle(uint8_t pressed) {
   if (linked) linkPoll();
   if (scene != SC_BATTLE) return;
+  if (inChal && inSkill) {
+    const Fighter &me = bt.t[mySide][bt.act[mySide]];
+    if (pressed & BTN_A) skillSel = (skillSel + 1) % 3;
+    if (pressed & BTN_B) {
+      inSkill = false;
+      skill = skillSel;
+      chalAt = ms;  // the clock starts now
+      shakeBase = p.shakeCount();
+      if (skill > 0) {
+        chal = CH_SLIDE;
+        bool fast = me.spd >= 22;  // quick beetles get a little more room
+        zoneW = (skill == 1 ? 0.26f : 0.13f) + (fast ? 0.03f : 0);
+        slideSpd = skill == 1 ? 1.1f : 1.9f;
+        zoneC = zoneW / 2 + (p.random32() % 1000) / 1000.0f * (1 - zoneW);
+      }
+    }
+    return;
+  }
   if (inChal) {
     uint8_t btn = pressed & BTN_A ? 0 : pressed & BTN_B ? 1 : pressed & BTN_C ? 2 : 255;
     if (chalRes == 0) {
@@ -629,6 +661,14 @@ void App::updateBattle(uint8_t pressed) {
             } else {
               endChallenge(false);  // a wrong button misses at once
             }
+          }
+          break;
+        case CH_SLIDE:
+          if (btn != 255) {
+            float d = fabsf(slidePos() - zoneC);
+            bool ok = d <= zoneW / 2;
+            endChallenge(ok);
+            if (ok) myQ = (uint8_t)(100 - d / (zoneW / 2) * 40);  // closer to the middle hits harder
           }
           break;
         case CH_RPS:
@@ -1635,6 +1675,45 @@ void App::drawBattle(Gfx &g) {
   }
 
   // bottom panel: this round's challenge, then the move name
+  if (inChal && inSkill) {
+    // three skill cards: RAM (plays a random challenge), GRAB and the special
+    // (timing press: the stronger, the harder)
+    g.roundRect(20, 156, 200, 66, 12, C_PANEL);
+    static const Icon SI[3] = {IC_SPEED, IC_POWER, IC_STAR};
+    const char *nm[3] = {"RAM", "GRAB", "SPECIAL"};
+    for (int i = 0; i < 3; i++) {
+      int x = CENTER - 62 + i * 62;
+      bool s = i == skillSel;
+      if (s) g.roundRect(x - 29, 159, 58, 52, 8, C_GOLD);
+      g.roundRect(x - 27, 161, 54, 48, 7, s ? C_LEAF : C_BG);
+      drawIcon(g, SI[i], x, 176, 1);
+      for (int k = 0; k <= i; k++) g.fillCircle(x - i * 4 + k * 8, 190, 2, s ? C_RED : C_DIM);  // power dots
+      g.text(x, 197, nm[i], s ? C_INK : C_DIM, 1, MIDDLE);
+    }
+    // the full move name of the picked card
+    g.text(CENTER, 213, skillSel == 2 ? SPECIES[me.species].skill : skillSel == 1 ? "STRONG: TIMING" : "A:SWAP B:GO",
+           skillSel ? C_GOLD : C_DIM, 1, MIDDLE);
+    return;
+  }
+  if (inChal && chal == CH_SLIDE) {
+    // timing bar like training: stop the marker inside the gold zone
+    g.roundRect(26, 158, 188, 64, 12, C_PANEL);
+    const char *nm = skill == 2 ? SPECIES[me.species].skill : "GRAB";
+    g.text(CENTER, 166, nm, C_GOLD, 1, MIDDLE);
+    int bx = 40, bw = 160, by = 182;
+    g.fillRect(bx, by, bw, 14, C_BG);
+    g.fillRect(bx + (int)((zoneC - zoneW / 2) * bw), by, (int)(zoneW * bw), 14, C_GOLD);
+    g.fillRect(bx + (int)(zoneC * bw) - 1, by, 2, 14, rgb565(0xff, 0xf0, 0xa0));
+    float pos = chalRes ? 0 : slidePos();
+    if (!chalRes) g.fillRect(bx + (int)(pos * bw) - 2, by - 4, 4, 22, C_WHITE);
+    float left = chalRes ? 0 : 1 - (float)(ms - chalAt) / CHARGE_MS;
+    g.bar(44, 212, 152, 4, left, left < 0.34f ? C_RED : C_GOLD, C_BG);
+    if (chalRes) {
+      g.roundRect(CENTER - 40, 60, 80, 24, 8, chalRes == 1 ? C_GREEN : C_RED);
+      g.text(CENTER, 64, chalRes == 1 ? "HIT!" : "MISS!", C_WHITE, 2, MIDDLE);
+    }
+    return;
+  }
   if (inChal) {
     g.roundRect(26, 158, 188, 64, 12, C_PANEL);
     static const Icon CI[CH_COUNT] = {IC_SHAKE, IC_TAP, IC_PRACTICE, IC_ROCK};

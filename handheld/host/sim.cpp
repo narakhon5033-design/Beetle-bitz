@@ -355,6 +355,13 @@ static void screenshots() {
   press(a, p, ms, BTN_B);
   shot(a, "11_arena");
   press(a, p, ms, BTN_B);
+  // arena: choose a skill first
+  CHECK(a.scene == SC_BATTLE, "arena fight starts");
+  press(a, p, ms, BTN_A, 2);
+  press(a, p, ms, BTN_A, 2);
+  shot(a, "12_skill_pick");
+  press(a, p, ms, BTN_B, 12);
+  shot(a, "12_skill_slide");
   // the four challenges
   a.forceChallenge(0);  // SHAKE
   for (int i = 0; i < 8; i++) {
