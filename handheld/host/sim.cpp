@@ -1394,6 +1394,58 @@ static void testRedEye() {
   shot(a, "58_red_eye");
 }
 
+// Element skills: 2x on a weak element; fire may burn (10 HP a round for 3
+// rounds), thunder may stun (skip a move), water may make the rival dizzy.
+static void testElementEffects() {
+  CHECK(elMult(FIRE, WIND) == 2.0f && elMult(WATER, FIRE) == 2.0f && elMult(LIGHT, DARK) == 2.0f,
+        "a weak element takes double from element skills");
+  CHECK(weakTo(THUNDER) == EARTH && weakTo(FIRE) == WATER, "weakTo");
+  int got[3] = {0, 0, 0};
+  const Element E[3] = {FIRE, THUNDER, WATER};
+  const int N = 3000;
+  for (int k = 0; k < 3; k++)
+    for (int i = 0; i < N; i++) {
+      Battle b;
+      memset(&b, 0, sizeof(b));
+      battleStart(b, (uint32_t)(i * 7919 + k * 31 + 1));
+      for (int s = 0; s < 2; s++)
+        for (int j = 0; j < TEAM; j++) {
+          Fighter &f = b.t[s][j];
+          f.species = 0, f.maxHp = f.hp = 250, f.atk = 20, f.def = 20, f.spd = s ? 10 : 30, f.defMult = 1;
+          f.el = s ? EARTH : E[k];
+          f.slot = -1;
+        }
+      battleRound(b, S_ELEM1, S_TACKLE, 0, 0);
+      const Fighter &d = b.t[1][0];
+      bool hitBack = false;  // a stunned rival (it moves second here) loses this move
+      for (int e = 0; e < b.evN; e++) hitBack |= b.ev[e].side == 1 && b.ev[e].dmg > 0;
+      got[k] += k == 0 ? d.burn > 0 : k == 1 ? !hitBack : d.dizzy > 0;
+    }
+  printf("element effects: burn %.1f%% stun %.1f%% dizzy %.1f%%\n", 100.0f * got[0] / N, 100.0f * got[1] / N,
+         100.0f * got[2] / N);
+  CHECK(got[0] > N * 0.35f && got[0] < N * 0.45f, "fire burns about 40%%");
+  CHECK(got[1] > N * 0.16f && got[1] < N * 0.24f, "thunder stuns about 20%%");
+  CHECK(got[2] > N * 0.26f && got[2] < N * 0.34f, "water makes dizzy about 30%%");
+  // burning: 10 HP at the end of each of 3 rounds; dizzy lasts one round
+  Battle b;
+  memset(&b, 0, sizeof(b));
+  battleStart(b, 5);
+  for (int s = 0; s < 2; s++)
+    for (int j = 0; j < TEAM; j++) {
+      Fighter &f = b.t[s][j];
+      f.maxHp = f.hp = 200, f.atk = 20, f.def = 20, f.spd = 20, f.defMult = 1, f.slot = -1;
+    }
+  b.t[1][0].burn = BURN_ROUNDS;
+  b.t[1][0].dizzy = 2;
+  int hp0 = b.t[1][0].hp;
+  battleRound(b, S_GUARD, S_GUARD, 0, 0);
+  CHECK(b.t[1][0].hp == hp0 - BURN_HP && b.t[1][0].dizzy == 1, "burn ticks, dizzy for the next round");
+  battleRound(b, S_GUARD, S_GUARD, 0, 0);
+  battleRound(b, S_GUARD, S_GUARD, 0, 0);
+  battleRound(b, S_GUARD, S_GUARD, 0, 0);
+  CHECK(b.t[1][0].hp == hp0 - 3 * BURN_HP && b.t[1][0].burn == 0 && b.t[1][0].dizzy == 0, "burn for 3 rounds");
+}
+
 // Settings, the keeper's name and birthday, and the birthday party.
 static void testKeeper() {
   uint32_t t = makeTime(2026, 12, 18, 9, 0);
@@ -1523,6 +1575,13 @@ static void testBosses() {
     press(a, p, ms, 0, 80);
     snprintf(nm, sizeof(nm), "55_boss_fight_%d", k);
     shot(a, nm);
+    if (d == 0) {  // status tags: my beetle burning and dizzy, the boss stunned
+      Battle &bb = a.battleState();
+      bb.t[0][bb.act[0]].burn = 2;
+      bb.t[0][bb.act[0]].dizzy = 1;
+      bb.t[1][bb.act[1]].stun = 1;
+      shot(a, "59_status_tags");
+    }
   }
   CHECK(seen[0] + seen[1] + seen[2] + seen[3] + seen[4] == 5, "five creatures over five days");
   // a rare egg remembers the day's prize species
@@ -1707,6 +1766,7 @@ int main(int argc, char **argv) {
   testScenes();
   testRoam();
   testRedEye();
+  testElementEffects();
   testKeeper();
   testBosses();
   testTrade();

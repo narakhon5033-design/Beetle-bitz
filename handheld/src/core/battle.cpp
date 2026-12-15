@@ -199,6 +199,18 @@ static void hit(Battle &b, int side, Symbol s, int power, bool pierce, float sca
   push(b, side, s, dmg, d.hp == 0, eff);
 }
 
+// Fire, thunder and water skills may leave the rival burning, stunned or dizzy.
+static void elementEffect(Battle &b, const Fighter &a, Fighter &d) {
+  if (!alive(d)) return;
+  int r = (int)(battleRand(b) % 100);
+  switch (a.el) {
+    case FIRE: if (r < BURN_CHANCE) d.burn = BURN_ROUNDS; break;
+    case THUNDER: if (r < STUN_CHANCE) d.stun = 1; break;
+    case WATER: if (r < DIZZY_CHANCE) d.dizzy = 2; break;
+    default: break;
+  }
+}
+
 static void doAction(Battle &b, int side, Symbol s) {
   Fighter &a = cur(b, side);
   Fighter &d = cur(b, 1 - side);
@@ -263,17 +275,17 @@ static void doAction(Battle &b, int side, Symbol s) {
     }
     case S_ELEM1:
       hit(b, side, s, SYMBOL_POWER[s], false);
+      elementEffect(b, a, d);
       break;
     case S_ELEM2: {  // element ultimate: a hit plus the element's own effect
       int before = d.hp;
       hit(b, side, s, SYMBOL_POWER[s], false);
       int dealt = before - d.hp;
+      elementEffect(b, a, d);
       switch (a.el) {
         case EARTH: a.defMult *= 0.8f; break;            // hard shell: takes less damage
         case WATER: a.hp = a.hp + dealt / 2 > a.maxHp ? a.maxHp : a.hp + dealt / 2; break;  // heals
         case WIND: hit(b, side, s, SYMBOL_POWER[s] / 2, false); break;  // a second gust
-        case FIRE: if (alive(d)) d.bleed = 3; break;      // burning
-        case THUNDER: if (alive(d)) d.stun = 1; break;    // stunned next turn
         case LIGHT: a.hp = a.hp + a.maxHp / 6 > a.maxHp ? a.maxHp : a.hp + a.maxHp / 6; break;
         case DARK: d.defMult *= 0.75f; break;             // weakens the shell
         case NORMAL:                                       // prism: shell down and a heal
@@ -356,6 +368,11 @@ void battleRound(Battle &b, Symbol p0, Symbol p1, uint8_t pw0, uint8_t pw1) {
       f.bleed--;
       f.hp = f.hp > 4 ? f.hp - 4 : 0;
     }
+    if (f.burn && f.hp > 0) {  // burning: a fixed loss every round
+      f.burn--;
+      f.hp = f.hp > BURN_HP ? f.hp - BURN_HP : 0;
+    }
+    if (f.dizzy) f.dizzy--;  // 2 -> 1: dizzy for the next round's press; 1 -> 0: over
     f.guard = false;
   }
   advance(b);

@@ -10,6 +10,10 @@ namespace bb {
 constexpr int TEAM = 3;
 constexpr int REEL = 8;
 
+// Element skill side effects (both element skills of that element).
+constexpr int BURN_CHANCE = 40, BURN_ROUNDS = 3, BURN_HP = 10;  // fire
+constexpr int STUN_CHANCE = 20;                                   // thunder: skips its next move
+constexpr int DIZZY_CHANCE = 30;                                  // water: next skill press is harder
 struct Fighter {
   uint8_t species, nameIdx, sizeMm;
   Element el;       // this beetle's own element
@@ -17,6 +21,8 @@ struct Fighter {
   uint8_t atk, def, spd;
   float defMult;
   uint8_t stun, bleed;
+  uint8_t burn;     // fire: loses BURN_HP at the end of each round, this many rounds
+  uint8_t dizzy;    // water: 2 = just hit, 1 = dizzy this round (its skill press is harder)
   bool guard;
   int8_t slot;      // owner's tank slot, -1 for CPU / remote beetles
   float injury;     // injury carried into the fight

@@ -221,6 +221,8 @@ class App {
   }
   bool inChallenge() const { return scene == SC_BATTLE && inChal; }
   void restartRound() { nextBattleRound(); }
+  // desktop tests: the fight going on
+  Battle &battleState() { return bt; }
   // desktop tests: the tank beetle on the log
   bool roamPerched() const { return rmode == RM_PERCH; }
   void forcePerch(float x, float yaw) {

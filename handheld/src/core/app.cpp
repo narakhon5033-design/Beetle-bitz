@@ -1111,6 +1111,10 @@ void App::nextBattleRound() {
   // faster beetles get it a little easier
   mashGoal = (uint8_t)(me.spd >= 24 ? 10 : me.spd >= 18 ? 12 : 14);
   seqN = me.spd >= 22 ? 3 : 4;
+  if (me.dizzy) {  // dizzy (a water skill hit it): every press is harder this round
+    mashGoal += 5;
+    seqN = 4;
+  }
   seqPos = 0;
   for (int i = 0; i < seqN; i++) seq[i] = (uint8_t)(p.random32() % 3);
   myQ = 0;
@@ -1198,7 +1202,7 @@ void App::submitPick() {
   havePick[mySide] = true;
   if (!linked) {
     // the CPU handler gets better in higher leagues
-    int okChance = cpuOk;
+    int okChance = cpuOk - (bt.t[opp][bt.act[opp]].dizzy ? 25 : 0);  // a dizzy rival lands less
     bool ok = (int)(p.random32() % 100) < okChance;
     uint8_t q = (uint8_t)(50 + p.random32() % 51);
     pick[opp] = symFor(ok, q);
@@ -1228,7 +1232,8 @@ void App::updateBattle(uint8_t pressed) {
     inSkill = false;
     chal = CH_SLIDE;
     chalAt = ms;
-    bool ok = SKILLS[skill].sym == S_GUARD || (int)(p.random32() % 100) < OK_BY_TIER[SKILLS[skill].tier];
+    int okPc = OK_BY_TIER[SKILLS[skill].tier] - (me.dizzy ? 20 : 0);
+    bool ok = SKILLS[skill].sym == S_GUARD || (int)(p.random32() % 100) < okPc;
     endChallenge(ok);
     myQ = ok ? (uint8_t)(55 + p.random32() % 40) : 0;
     return;
@@ -1251,6 +1256,7 @@ void App::updateBattle(uint8_t pressed) {
         chal = CH_SLIDE;
         zoneW = TIER_ZONE[sd.tier] + (me.spd >= 22 ? 0.02f : 0);  // quick beetles get a little more room
         slideSpd = TIER_SPEED[sd.tier];
+        if (me.dizzy) zoneW *= 0.7f, slideSpd *= 1.6f;  // dizzy: a smaller zone and a faster marker
         zoneC = zoneW / 2 + (p.random32() % 1000) / 1000.0f * (1 - zoneW);
       }
       // otherwise (arena, tier 1): the random challenge picked for this round
@@ -2366,7 +2372,7 @@ void App::roamStep() {
 // The log: a light, sanded wood (pale enough that dark beetles stand out and
 // light ones still show against the brown floor), bark seams, a cut end with
 // growth rings on the right and a broken stub on the left.
-static void drawLog(Gfx &g, uint16_t floorShade) {
+static void drawTankLog(Gfx &g, uint16_t floorShade) {
   const uint16_t wood = rgb565(0xd8, 0xb4, 0x7e), top = rgb565(0xec, 0xd2, 0xa2),
                  low = rgb565(0xb4, 0x8c, 0x58), seam = rgb565(0xa8, 0x7e, 0x4a),
                  ring = rgb565(0xf4, 0xe2, 0xbc), ringLn = rgb565(0xc8, 0xa0, 0x68);
@@ -2396,7 +2402,7 @@ static void drawLog(Gfx &g, uint16_t floorShade) {
 void App::drawRoam(Gfx &g, const Beetle &b, bool box, uint16_t soilCol, uint16_t soilTop) {
   if (box && roamAt) roamAt = ms;  // time stands still in the ZIP box
   // a light log across the back, a few leaves, a jelly cup at the front
-  drawLog(g, shade(soilCol, 0.72f));
+  drawTankLog(g, shade(soilCol, 0.72f));
   static const float LEAF[4][2] = {{0.55f, 0.0f}, {-0.4f, 0.1f}, {0.2f, 0.45f}, {0.8f, 0.3f}};
   for (auto &l : LEAF) {
     int x = floorX(l[0], l[1]), y = floorY(l[1]);
@@ -3143,6 +3149,22 @@ void App::drawBattle(Gfx &g) {
   };
   hp(mySide, me, 48);
   hp(opp, en, 122);
+  // burning, stunned, dizzy: a small tag under the panel on that side
+  auto tags = [&](const Fighter &ft, int x, bool right) {
+    const char *nm[3] = {"BURN", "STUN", "DIZZY"};
+    const uint16_t col[3] = {EL_COLOR[FIRE], EL_COLOR[THUNDER], EL_COLOR[WATER]};
+    bool on[3] = {ft.burn > 0, ft.stun > 0, ft.dizzy > 0};
+    for (int k = 0; k < 3; k++) {
+      if (!on[k] || ft.hp <= 0) continue;
+      int tw = Gfx::textWidth(nm[k], 1) + 6;
+      int bx = right ? x - tw : x;
+      g.roundRect(bx, 64, tw, 11, 4, col[k]);
+      g.text(bx + 3, 66, nm[k], C_BLACK, 1, LEFT);
+      x += right ? -(tw + 2) : tw + 2;
+    }
+  };
+  tags(me, 44, false);
+  tags(en, 196, true);
   for (int i = 0; i < TEAM; i++) {
     const Fighter &a = bt.t[mySide][i], &b = bt.t[opp][i];
     g.fillCircle(52 + i * 8, 48, 2, a.hp > 0 ? EL_COLOR[a.el] : C_BG);

@@ -25,11 +25,11 @@ inline Element weakTo(Element e) {
     if (elBeats((Element)a, e)) return (Element)a;
   return NORMAL;
 }
-// Element skills: 1.5x on a weak element, 0.7x on a strong one.
+// Element skills: 2x on a weak element, 0.7x on a strong one.
 inline float elMult(Element atk, Element def) {
   if (atk == NORMAL) return 1.25f;   // gets through every element
   if (def == NORMAL) return 1.0f;    // and nothing is strong against it
-  if (elBeats(atk, def)) return 1.5f;
+  if (elBeats(atk, def)) return 2.0f;
   if (elBeats(def, atk) && atk < LIGHT) return 0.7f;
   return 1.0f;
 }
