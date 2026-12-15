@@ -10,15 +10,17 @@ namespace bb {
 
 static const char *const MENU_NAME[M_COUNT] = {"STATUS", "FEED", "WATER", "CLEAN", "HEAL",
                                                "ZIP",    "PLAY", "BAG",   "SKILL", "TRAIN",
-                                               "ARENA",  "LINK", "BOOK",  "TANK",  "CLOCK"};
+                                               "ARENA",  "DUNGEON", "LINK", "BOOK",  "TANK",  "CLOCK"};
 static const Icon MENU_ICON[M_COUNT] = {IC_STATUS, IC_FEED, IC_WATER, IC_CLEAN, IC_HEAL,
                                         IC_ZIP,    IC_PLAY, IC_BAG,   IC_SKILL, IC_TRAIN,
-                                        IC_ARENA,  IC_LINK, IC_BOOK,  IC_TANK,  IC_CLOCK};
+                                        IC_ARENA,  IC_DUNGEON, IC_LINK, IC_BOOK,  IC_TANK,  IC_CLOCK};
 static const Icon ITEM_ICON[IT_COUNT] = {IC_IT_FOOD, IC_IT_WATER, IC_IT_VITA, IC_IT_SKIN, IC_IT_TIME};
 static const char *const ITEM_HELP[IT_COUNT] = {"FULL FOOD / NOT HUNGRY", "BEST SOIL / STAMINA +1",
                                                 "ALL STATS UP", "NEW COLOUR", "LARVA AND PUPA GROW FAST"};
 static const char *const STAT_NAME[4] = {"HP", "ATK", "DEF", "SPD"};
-static const char *const STAGE_NAME[] = {"EMPTY", "LARVA", "PUPA", "ADULT", "DEAD"};
+static const char *const STAGE_NAME[] = {"EMPTY", "LARVA", "PUPA", "ADULT", "DEAD", "EGG"};
+// The bag holds the five items and then the two kinds of egg.
+constexpr int BAG_N = IT_COUNT + 2;
 // Every choice menu has two options.
 static const Food FOOD_MENU[2] = {SOIL, KINSHI};
 static const char *const COURSE_NAME[2] = {"POWER", "SPEED"};
@@ -141,6 +143,16 @@ void App::update(uint32_t now, uint8_t pressed) {
     lastSim = ms;
     simNow();
   }
+  {
+    int h = hatchEggs(w, p.now());
+    if (h >= 0) {
+      p.save(w);
+      if (scene == SC_HOME && h == w.active) {
+        say("HATCHED!", NAMES[w.slot[h].nameIdx], 1800);
+        tone(1760, 150);
+      }
+    }
+  }
   if (msgUntil > ms && pressed && scene != SC_BATTLE && scene != SC_TRAIN) {
     msgUntil = 0;  // any button dismisses a message
     return;
@@ -244,6 +256,7 @@ void App::update(uint32_t now, uint8_t pressed) {
       if (pressed & BTN_A) sel = (sel + 1) % 2;
       if (pressed & BTN_C) go(SC_HOME);
       if (pressed & BTN_B) {
+        dungeon = false;
         practice = sel == 1;
         league = practice ? 0 : (w.league < 5 ? w.league : 4);
         startBattle(false, false, p.random32(), nullptr);
@@ -280,7 +293,33 @@ void App::update(uint32_t now, uint8_t pressed) {
       break;
 
     case SC_BATTLE_END:
-      if (pressed && ms - sceneAt > 800) go(SC_HOME);
+      if (pressed && ms - sceneAt > 800) {
+        if (haveLoot) go(SC_LOOT);
+        else go(SC_HOME);
+      }
+      break;
+
+    case SC_DUNGEON:
+      if (pressed & BTN_C) go(SC_HOME);
+      if (pressed & BTN_B) {
+        if (dungeonTriesLeft(w, p.now()) <= 0) {
+          say("NO TRIES LEFT", "TOMORROW!", 2200);
+        } else {
+          dungeonUseTry(w, p.now());
+          p.save(w);
+          practice = false;
+          dungeon = true;
+          league = 3;  // the boss handles its moves well
+          startBattle(false, false, p.random32(), nullptr);
+        }
+      }
+      break;
+
+    case SC_LOOT:
+      if (pressed && ms - sceneAt > 800) {
+        haveLoot = false;
+        go(SC_HOME);
+      }
       break;
 
     case SC_BOOK:
@@ -294,14 +333,14 @@ void App::update(uint32_t now, uint8_t pressed) {
       if (pressed & BTN_B) {
         Beetle &t = w.slot[sel];
         if (t.stage == EMPTY) {
-          w.active = sel;
+          setActive(w, sel, p.now());
           go(SC_NEW);
         } else if (t.stage == DEAD) {
           archiveDead(w, sel);  // already written in the book when it died
           p.save(w);
           say("LAID TO REST", "SEE BOOK");
         } else {
-          w.active = sel;
+          setActive(w, sel, p.now());
           go(SC_HOME);
         }
       }
@@ -311,12 +350,12 @@ void App::update(uint32_t now, uint8_t pressed) {
       if (pressed & BTN_A) sel = (sel + 1) % SPECIES_COUNT;
       if (pressed & BTN_C) go(SC_HOME);
       if (pressed & BTN_B) {
-        startLarva(cur(), sel, p.random32() % NAME_COUNT, p.now());
-        memset(&w.ext[w.active], 0, sizeof(w.ext[w.active]));
-        slotNew(w, w.active, p.random32());  // a random element and the starting skills
+        // buy an egg of this species: the element inside is a surprise
+        placeEgg(w, w.active, sel, (uint8_t)(p.random32() % EL_BASIC), p.random32() % NAME_COUNT, p.now(),
+                 p.random32());
         p.save(w);
         go(SC_HOME);
-        say("NEW LARVA!", NAMES[cur().nameIdx]);
+        say("NEW EGG!", "WAIT A MOMENT", 1200);
         tone(1760, 120);
       }
       break;
@@ -412,9 +451,20 @@ void App::update(uint32_t now, uint8_t pressed) {
     }
 
     case SC_BAG:
-      if (pressed & BTN_A) sel = (sel + 1) % IT_COUNT;
+      if (pressed & BTN_A) sel = (sel + 1) % BAG_N;
       if (pressed & BTN_C) go(SC_HOME);
-      if (pressed & BTN_B) {
+      if ((pressed & BTN_B) && sel >= IT_COUNT) {
+        bool rare = sel == IT_COUNT + 1;
+        int r = useEgg(w, rare, p.now(), p.random32());
+        if (r == -1) say("NO EGGS", "BEAT THE BOSS");
+        else if (r == -2) say("NO EMPTY TANK", "");
+        else {
+          p.save(w);
+          go(SC_HOME);
+          say(rare ? "RARE EGG!" : "NEW EGG!", "WAIT A MOMENT", 1200);
+          tone(2000, 120);
+        }
+      } else if (pressed & BTN_B) {
         const char *r = useItem(w, w.active, (Item)sel, p.now());
         if (r) {
           p.save(w);
@@ -528,13 +578,14 @@ void App::doMenu(MenuItem m) {
       else go(SC_TRAIN_PICK);
       break;
     case M_ARENA:
+    case M_DUNGEON:
     case M_LINK: {
       uint8_t ready[SLOTS];
       if (readyAdults(w, ready) < TEAM) {
         say("NEED 3 ADULTS", "READY TO FIGHT", 2200);
         break;
       }
-      go(m == M_ARENA ? SC_ARENA : SC_LINK_ROLE);
+      go(m == M_ARENA ? SC_ARENA : m == M_DUNGEON ? SC_DUNGEON : SC_LINK_ROLE);
       break;
     }
     case M_BOOK:
@@ -580,6 +631,17 @@ void App::startBattle(bool isLink, bool isHost, uint32_t seed, const FighterWire
   uint32_t r = seed ^ 0xA5A5A5A5u;
   for (int i = 0; i < TEAM; i++)
     bt.t[1 - mySide][i] = opp ? fighterFromWire(opp[i]) : cpuFighter(r, league);
+  if (dungeon && !isLink) {
+    // the boss of the day: one huge beetle of today's element, the size of
+    // three. The other two places stay empty.
+    Fighter boss = bossFighter(p.now());
+    Fighter none = boss;
+    none.hp = 0;
+    none.maxHp = 1;
+    bt.t[1][0] = boss;
+    bt.t[1][1] = none;
+    bt.t[1][2] = none;
+  }
   lastPickRound = 0;
   resultText = 0;
   go(SC_BATTLE);
@@ -853,7 +915,7 @@ void App::finishBattle() {
     if (won) b.wins++;
     else b.losses++;
     // Arena knock-outs can be fatal. Friendly link battles never kill.
-    if (!linked && !practice && f.hp <= 0) {
+    if (!linked && !practice && !dungeon && f.hp <= 0) {
       int chance = 8 + (int)(b.injury / 4);
       if ((int)(p.random32() % 100) < chance) {
         killBeetle(w, b, C_BATTLE, now);
@@ -861,7 +923,13 @@ void App::finishBattle() {
       }
     }
   }
-  if (!linked && !practice && won && league == w.league && w.league < 5) w.league++;
+  if (!linked && !practice && !dungeon && won && league == w.league && w.league < 5) w.league++;
+  haveLoot = false;
+  if (dungeon && won) {
+    loot = dungeonLoot(w, p.random32());
+    haveLoot = true;
+  }
+  dungeon = false;
   if (linked) p.linkEnd();
   p.save(w);
   tone(won ? 1760 : 220, won ? 300 : 500);
@@ -960,6 +1028,28 @@ static void frame(Gfx &g, uint16_t bg) {
   g.fillCircle(CENTER, CENTER, 119, bg);
 }
 
+// A beetle egg: cream shell with speckles in its element colour. It rocks
+// more and more and cracks just before it hatches (k = 0..1).
+static void drawEgg(Gfx &g, int cx, int cy, int r, uint8_t el, float k, uint32_t t) {
+  float rock = k > 0.3f ? sinf(t / (k > 0.75f ? 50.0f : 110.0f)) * (2 + 4 * k) : 0;
+  cx += (int)rock;
+  uint16_t shell = el == NORMAL ? rgb565(0xfa, 0xf0, 0xff) : rgb565(0xf4, 0xea, 0xcc);
+  uint16_t spot = EL_COLOR[el % EL_COUNT];
+  g.fillEllipse(cx, cy + 1, r * 3 / 4 + 2, r + 2, C_INK);
+  g.fillEllipse(cx, cy, r * 3 / 4, r, shell);
+  g.fillEllipse(cx - r / 4, cy - r / 2, r / 6 + 1, r / 4 + 1, C_WHITE);  // shine
+  static const int8_t SP[6][2] = {{3, -4}, {-4, 2}, {5, 4}, {-1, 7}, {6, -1}, {-5, -3}};
+  for (int i = 0; i < 6; i++)
+    g.fillCircle(cx + SP[i][0] * r / 12, cy + SP[i][1] * r / 12, r / 10 + 1, el == NORMAL ? EL_COLOR[i % EL_BASIC] : spot);
+  if (k > 0.6f) {  // a zig-zag crack across the middle
+    int n = k > 0.85f ? 6 : 3;
+    for (int i = 0; i < n; i++) {
+      int x0 = cx - r * 3 / 4 + 2 + i * r / 4, y0 = cy - 2 + (i & 1) * 4;
+      g.line(x0, y0, x0 + r / 4, cy - 2 + ((i + 1) & 1) * 4, 1, C_INK);
+    }
+  }
+}
+
 static void panel(Gfx &g, const char *a, const char *b) {
   g.roundRect(30, 92, 180, 56, 10, C_PANEL);
   g.text(CENTER, b[0] ? 102 : 113, a, C_TEXT, 2, MIDDLE);
@@ -1038,6 +1128,8 @@ void App::draw(Gfx &g) {
     }
     case SC_BAG: drawBag(g); break;
     case SC_SKILLS: drawSkills(g); break;
+    case SC_DUNGEON: drawDungeon(g); break;
+    case SC_LOOT: drawLoot(g); break;
     case SC_HOME: drawHome(g); break;
     case SC_STATUS: drawStatus(g); break;
     case SC_FOOD: {
@@ -1124,12 +1216,13 @@ void App::draw(Gfx &g) {
     case SC_NEW: {
       frame(g, C_BG);
       const Species &s = SPECIES[sel];
-      g.text(CENTER, 24, "CHOOSE LARVA", C_DIM, 1, MIDDLE);
+      g.text(CENTER, 24, "CHOOSE AN EGG", C_DIM, 1, MIDDLE);
       g.roundRect(28, 38, 184, 96, 14, C_LEAF);
       {  // side view at the record size, same scale for every species
         int len = (int)(s.mmMax * 62.0f / 172.0f * 1.5f);
         g.fillRect(36, 122, 168, 4, C_LEAF2);
         drawSidePose(g, sel, s.mmMax, CENTER + len / 2, 122, 1.5f, 0, false, 0, 0);
+        drawIcon(g, IC_EGG, 50, 60, 2);  // you buy it as an egg
       }
       g.text(CENTER, 150, s.name, C_TEXT, 2, MIDDLE);
       g.roundRect(CENTER - 40, 170, 80, 16, 6, C_PANEL);  // the element is a surprise
@@ -1276,7 +1369,7 @@ void App::drawHome(Gfx &g) {
   int frameN = (ms / 500) & 1;
   frame(g, C_LEAF);
   // Side view into the tank: soil cross-section below, air above.
-  bool inSoil = b.stage == LARVA || b.stage == PUPA;
+  bool inSoil = b.stage == LARVA || b.stage == PUPA || b.stage == EGG;
   int soilY = inSoil ? 104 : 172;
   // Soil colour shows the moisture in three steps: wet = dark, dry = light.
   static const uint16_t SOIL_COL[3] = {rgb565(0xa8, 0x84, 0x56), rgb565(0x7a, 0x52, 0x2c), rgb565(0x4a, 0x2e, 0x16)};
@@ -1354,7 +1447,15 @@ void App::drawHome(Gfx &g) {
   } else if (inSoil) {
     uint16_t cell = kinshi ? rgb565(0x8e, 0x62, 0x34) : shade(soilCol, 0.6f);
     uint16_t tunnel = kinshi ? rgb565(0xb4, 0x84, 0x4c) : shade(soilCol, 0.78f);
-    if (b.stage == LARVA) {
+    if (b.stage == EGG) {
+      uint32_t now = p.now();
+      float k = now > b.stageAt ? (float)(now - b.stageAt) / EGG_HATCH_S : 0;
+      k += (float)(ms % 1000) / 1000.0f / EGG_HATCH_S;
+      if (k > 1) k = 1;
+      g.fillEllipse(CENTER, 166, 30, 22, cell);
+      aura(g, CENTER, 164, 14, 18, elementOf(w, w.active), cell, ms);
+      drawEgg(g, CENTER, 164, 16, elementOf(w, w.active), k, ms);
+    } else if (b.stage == LARVA) {
       // the larva rests in its chamber, then now and then digs to a new spot
       static const int SPOT[4][2] = {{CENTER - 38, 162}, {CENTER + 8, 150}, {CENTER + 40, 168}, {CENTER - 2, 176}};
       const uint32_t CYCLE = 24000, REST = 16000;
@@ -1431,6 +1532,11 @@ void App::drawHome(Gfx &g) {
   // growth gauge: how far the larva is to pupating / the pupa to hatching
   if (inSoil && menu < 0) {
     float v = b.stage == LARVA ? b.growth / 100 : 0;
+    if (b.stage == EGG) {
+      uint32_t now = p.now();
+      v = now > b.stageAt ? (float)(now - b.stageAt) / EGG_HATCH_S : 0;
+      if (v > 1) v = 1;
+    }
     if (b.stage == PUPA) {
       uint32_t now = box ? w.ext[w.active].zipAt : p.now();
       uint32_t done = now > b.stageAt ? now - b.stageAt : 0;
@@ -1840,7 +1946,8 @@ void App::drawBattle(Gfx &g) {
   // top panel: names, HP, team dots
   g.roundRect(40, 16, 160, 40, 10, C_PANEL);
   g.text(48, 21, NAMES[me.nameIdx], C_GOLD, 1, LEFT);
-  g.text(192 - Gfx::textWidth(NAMES[en.nameIdx], 1), 21, NAMES[en.nameIdx], C_RED, 1, LEFT);
+  const char *enName = dungeon ? "BOSS" : NAMES[en.nameIdx];
+  g.text(192 - Gfx::textWidth(enName, 1), 21, enName, C_RED, 1, LEFT);
   auto hp = [&](int side, const Fighter &ft, int x) {
     int idx = (int)(&ft - &bt.t[side][0]);
     int v = shownHp(side, idx);
@@ -2000,6 +2107,9 @@ void App::drawTank(Gfx &g) {
     const Beetle &b = w.slot[i];
     if (b.stage == EMPTY) {
       g.text(x, y - 4, "+NEW", C_INK, 1, MIDDLE);
+    } else if (b.stage == EGG) {
+      drawEgg(g, x, y - 6, 14, elementOf(w, i), 0.5f, ms);
+      g.text(x, y + 26, "EGG", C_INK, 1, MIDDLE);
     } else {
       drawBeetle(g, b, x, y - 6, 1, 0);
       g.text(x, y + 26, STAGE_NAME[b.stage], b.stage == DEAD ? rgb565(0xb0, 0x20, 0x20) : C_INK, 1, MIDDLE);
@@ -2123,22 +2233,88 @@ void App::drawBag(Gfx &g) {
   g.roundRect(30, 20, 180, 30, 12, rgb565(0x8a, 0x5a, 0x30));
   drawIcon(g, IC_BAG, 56, 35, 1);
   g.text(CENTER + 10, 29, "BAG", C_GOLD, 2, MIDDLE);
-  for (int i = 0; i < IT_COUNT; i++) {
-    int col = i < 3 ? i : i - 3, row = i < 3 ? 0 : 1;
-    int x = row == 0 ? CENTER - 62 + col * 62 : CENTER - 31 + col * 62, y = 88 + row * 60;
+  static const char *const EGG_NAME[2] = {"BEETLE EGG", "RARE EGG"};
+  static const char *const EGG_HELP[2] = {"RANDOM BEETLE + ELEMENT", "NORMAL: NO WEAKNESS"};
+  if (sel >= BAG_N) sel = 0;
+  for (int i = 0; i < BAG_N; i++) {
+    int col = i < 4 ? i : i - 4, row = i < 4 ? 0 : 1;
+    int x = row == 0 ? CENTER - 78 + col * 52 : CENTER - 52 + col * 52, y = 82 + row * 54;
     bool s = i == sel;
-    int n = w.items[i];
-    if (s) g.roundRect(x - 27, y - 27, 54, 54, 10, C_GOLD);
-    g.roundRect(x - 25, y - 25, 50, 50, 9, n ? rgb565(0xe8, 0xd8, 0xb0) : rgb565(0x5a, 0x48, 0x38));
-    if (n) drawIcon(g, ITEM_ICON[i], x, y - 3, 2);
-    else drawIconFaded(g, ITEM_ICON[i], x, y - 3, 2, 0.65f, rgb565(0x5a, 0x48, 0x38));
+    int n = i < IT_COUNT ? w.items[i] : i == IT_COUNT ? w.eggs : w.rareEggs;
+    Icon ic = i < IT_COUNT ? ITEM_ICON[i] : i == IT_COUNT ? IC_EGG : IC_RARE_EGG;
+    uint16_t off = rgb565(0x5a, 0x48, 0x38);
+    if (s) g.roundRect(x - 25, y - 25, 50, 50, 10, C_GOLD);
+    g.roundRect(x - 23, y - 23, 46, 46, 9, n ? rgb565(0xe8, 0xd8, 0xb0) : off);
+    if (n) drawIcon(g, ic, x, y - 3, 2);
+    else drawIconFaded(g, ic, x, y - 3, 2, 0.65f, off);
     char buf[6];
     snprintf(buf, sizeof(buf), "x%d", n);
-    g.text(x + 21, y + 13, buf, n ? C_INK : C_DIM, 1, RIGHT);
+    g.text(x + 20, y + 12, buf, n ? C_INK : C_DIM, 1, RIGHT);
   }
-  g.text(CENTER, 184, ITEM_NAME[sel], w.items[sel] ? C_TEXT : C_DIM, 1, MIDDLE);
-  g.text(CENTER, 196, ITEM_HELP[sel], C_GREEN, 1, MIDDLE);
+  int have = sel < IT_COUNT ? w.items[sel] : sel == IT_COUNT ? w.eggs : w.rareEggs;
+  g.text(CENTER, 172, sel < IT_COUNT ? ITEM_NAME[sel] : EGG_NAME[sel - IT_COUNT], have ? C_TEXT : C_DIM, 1, MIDDLE);
+  g.text(CENTER, 186, sel < IT_COUNT ? ITEM_HELP[sel] : EGG_HELP[sel - IT_COUNT], C_GREEN, 1, MIDDLE);
   g.text(CENTER, 210, "A:NEXT B:USE C:BACK", C_DIM, 1, MIDDLE);
+}
+
+void App::drawDungeon(Gfx &g) {
+  uint32_t now = p.now();
+  Element el = bossElement(now);
+  uint8_t sp = bossSpecies(now);
+  frame(g, rgb565(0x24, 0x1e, 0x2c));
+  drawIcon(g, IC_DUNGEON, CENTER - 58, 26, 1);
+  g.text(CENTER + 8, 20, "DUNGEON", C_GOLD, 2, MIDDLE);
+  g.text(CENTER, 42, "BOSS OF THE DAY", C_DIM, 1, MIDDLE);
+  // the boss on a stone floor, in its element's glow
+  const Species &s = SPECIES[sp];
+  int len = (int)(s.mmMax * 62.0f / 172.0f * 1.5f);
+  g.roundRect(28, 54, 184, 76, 12, rgb565(0x3a, 0x32, 0x44));
+  g.fillRect(36, 118, 168, 4, rgb565(0x5a, 0x50, 0x66));
+  aura(g, CENTER, 98, len / 2 + 4, 18, el, rgb565(0x3a, 0x32, 0x44), ms);
+  drawSidePose(g, sp, s.mmMax, CENTER + len / 2, 118, 1.5f, (ms / 400) & 1, false, 0, 0);
+  drawIcon(g, IC_BOSS, 46, 68, 1);
+  g.roundRect(CENTER - 44, 134, 88, 16, 6, EL_COLOR[el]);
+  drawIcon(g, elementIcon(el), CENTER - 32, 142, 1);
+  g.text(CENTER + 6, 138, EL_NAME[el], C_BLACK, 1, MIDDLE);
+  // tries left today, as three dots
+  int left = dungeonTriesLeft(w, now);
+  g.text(CENTER - 30, 158, "TRIES", C_TEXT, 1, RIGHT);
+  for (int i = 0; i < DUNGEON_TRIES; i++) {
+    int x = CENTER - 14 + i * 16;
+    g.fillCircle(x, 161, 6, C_INK);
+    g.fillCircle(x, 161, 5, i < left ? C_GOLD : rgb565(0x4a, 0x42, 0x50));
+  }
+  // the rare egg chance grows a little with every boss win
+  char buf[24];
+  int r = rareEggRate(w);
+  snprintf(buf, sizeof(buf), "%d.%d%%", r / 10, r % 10);
+  drawIcon(g, IC_RARE_EGG, CENTER - 34, 182, 1);
+  g.text(CENTER - 22, 177, "RARE EGG", C_TEXT, 1);
+  g.text(CENTER + 52, 177, buf, rgb565(0xf0, 0xa8, 0xe0), 1, MIDDLE);
+  g.text(CENTER, 204, left ? "B:FIGHT  C:BACK" : "COME BACK TOMORROW", C_DIM, 1, MIDDLE);
+}
+
+void App::drawLoot(Gfx &g) {
+  frame(g, rgb565(0x24, 0x1e, 0x2c));
+  g.text(CENTER, 30, "BOSS DOWN!", C_GOLD, 2, MIDDLE);
+  g.text(CENTER, 50, "YOU GOT", C_DIM, 1, MIDDLE);
+  static const char *const TIER[4] = {"COMMON", "GOOD", "BIG", "RARE!"};
+  const uint16_t TCOL[4] = {C_DIM, C_GREEN, C_GOLD, rgb565(0xf0, 0xa8, 0xe0)};
+  for (int i = 0; i < loot.n; i++) {
+    int y = 74 + i * 32;
+    uint8_t k = loot.kind[i], t = loot.tier[i] & 3;
+    bool rare = k == LOOT_RARE;
+    Icon ic = k == LOOT_EGG ? IC_EGG : rare ? IC_RARE_EGG : ITEM_ICON[k % IT_COUNT];
+    const char *nm = k == LOOT_EGG ? "BEETLE EGG" : rare ? "RARE EGG" : ITEM_NAME[k % IT_COUNT];
+    if (rare && ((ms / 200) & 1)) g.roundRect(38, y - 2, 164, 30, 8, TCOL[3]);
+    g.roundRect(40, y, 160, 26, 7, C_PANEL);
+    drawIcon(g, ic, 58, y + 13, 1);
+    g.text(76, y + 4, nm, C_TEXT, 1);
+    g.text(76, y + 15, TIER[t], TCOL[t], 1);
+  }
+  char buf[28];
+  snprintf(buf, sizeof(buf), "RARE EGG NEXT %d.%d%%", rareEggRate(w) / 10, rareEggRate(w) % 10);
+  g.text(CENTER, 204, buf, C_DIM, 1, MIDDLE);
 }
 
 void App::drawSkills(Gfx &g) {

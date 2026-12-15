@@ -14,11 +14,11 @@ namespace bb {
 enum Scene : uint8_t {
   SC_HOME, SC_STATUS, SC_FOOD, SC_TRAIN_PICK, SC_TRAIN, SC_TRAIN_DONE, SC_ARENA,
   SC_LINK_ROLE, SC_LINK_WAIT, SC_BATTLE, SC_BATTLE_END, SC_BOOK, SC_TANK, SC_NEW,
-  SC_CLOCK, SC_CONFIRM, SC_PLAY, SC_GAME, SC_GAME_END, SC_BAG, SC_SKILLS
+  SC_CLOCK, SC_CONFIRM, SC_PLAY, SC_GAME, SC_GAME_END, SC_BAG, SC_SKILLS, SC_DUNGEON, SC_LOOT
 };
 
 enum MenuItem : uint8_t {
-  M_STATUS, M_FEED, M_WATER, M_CLEAN, M_HEAL, M_ZIP, M_PLAY, M_BAG, M_SKILL, M_TRAIN, M_ARENA, M_LINK, M_BOOK, M_TANK, M_CLOCK, M_COUNT
+  M_STATUS, M_FEED, M_WATER, M_CLEAN, M_HEAL, M_ZIP, M_PLAY, M_BAG, M_SKILL, M_TRAIN, M_ARENA, M_DUNGEON, M_LINK, M_BOOK, M_TANK, M_CLOCK, M_COUNT
 };
 
 class App {
@@ -59,6 +59,9 @@ class App {
   bool linked = false, host = false, wireless = true;
   uint8_t mySide = 0, league = 0;
   bool practice = false;  // practice fights: easiest league, never fatal
+  bool dungeon = false;   // boss fight in the daily dungeon: never fatal
+  Loot loot;              // prizes from the last boss win
+  bool haveLoot = false;
   bool havePick[2] = {false, false};
   Symbol pick[2];
   uint8_t power[2] = {0, 0};
@@ -169,6 +172,8 @@ class App {
   void drawTrain(Gfx &g);
   void drawBag(Gfx &g);
   void drawSkills(Gfx &g);
+  void drawDungeon(Gfx &g);
+  void drawLoot(Gfx &g);
   void drawDisaster(Gfx &g, uint8_t dis);
   void drawList(Gfx &g, const char *title, const char *const *items, int n, int selIdx);
   // Two big picture tiles side by side; the picked one is framed in gold.

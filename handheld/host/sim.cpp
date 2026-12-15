@@ -5,6 +5,7 @@
 //
 //   g++ -std=c++17 -O1 -I../src/core ../src/core/*.cpp sim.cpp -o sim && ./sim out/
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -219,6 +220,36 @@ static void testArenaBalance() {
       if (bt.winner == 0) wins[lg]++;
     }
   }
+  // the dungeon boss, one on three, every boss of the week
+  int bossWins = 0;
+  for (int game = 0; game < 700; game++) {
+    Battle bt;
+    battleStart(bt, 5000 + game * 13);
+    uint32_t day = makeTime(2026, 12, 1, 12, 0) + (game % 7) * DAY;
+    for (int i = 0; i < TEAM; i++) {
+      Beetle be;
+      memset(&be, 0, sizeof(be));
+      be.species = (game + i) % SPECIES_COUNT;
+      const Species &s = SPECIES[be.species];
+      be.hp = s.hp * 1.12f;
+      be.atk = s.atk * 1.1f;
+      be.def = s.def * 1.1f;
+      be.spd = s.spd * 1.1f;
+      bt.t[0][i] = fighterFromBeetle(be, -1, (uint8_t)((game + i) % EL_BASIC));
+      bt.t[1][i] = bossFighter(day);
+      if (i) bt.t[1][i].hp = 0, bt.t[1][i].maxHp = 1;
+    }
+    Symbol r0[REEL], r1[REEL];
+    int guard = 0;
+    while (bt.winner < 0 && guard++ < 300) {
+      makeReel(bt.t[0][bt.act[0]], r0);
+      makeReel(bt.t[1][bt.act[1]], r1);
+      battleRound(bt, r0[battleRand(bt) % REEL], r1[battleRand(bt) % REEL]);
+    }
+    if (bt.winner == 0) bossWins++;
+  }
+  printf("dungeon boss: well-raised team wins %d%%\n", bossWins / 7);
+  CHECK(bossWins > 140 && bossWins < 560, "boss is hard but beatable: %d/700", bossWins);
   printf("well-raised team win rate by league:");
   for (int i = 0; i < 5; i++) printf(" L%d=%d%%", i + 1, wins[i] / 2);
   printf("\n");
@@ -236,7 +267,7 @@ static void threeAdults(World &w, uint32_t &t, uint8_t a, uint8_t b, uint8_t c) 
     raise(tmp, 0, sp[i], true, tt, 24 * 3, 4);
     w.slot[i] = tmp.slot[0];
     w.ext2[i] = tmp.ext2[0];
-    w.ext2[i].el = (uint8_t)((a + b * 2 + c * 3 + i * 5) % EL_COUNT + 1);
+    w.ext2[i].el = (uint8_t)((a + b * 2 + c * 3 + i * 5) % EL_COUNT + 1);  // NORMAL included
     w.ext2[i].dis = DZ_NONE;
     w.slot[i].nameIdx = (uint8_t)(i * 3 + a);
     w.slot[i].stageAt = t - HOUR;
@@ -296,6 +327,8 @@ static void testLinkBattle() {
     static const uint8_t K[3] = {BTN_A, BTN_B, BTN_C};
     uint8_t ba = (steps % 4 == 1) ? K[(steps / 4 * 7) % 3] : 0;
     uint8_t bb = (steps % 5 == 2) ? K[(steps / 5 * 5 + 1) % 3] : 0;
+    if (A.scene == SC_BATTLE_END) ba = 0;  // wait on the result for the other side
+    if (B.scene == SC_BATTLE_END) bb = 0;
     A.update(ms, ba);
     B.update(ms, bb);
     if (!shotTaken && A.scene == SC_BATTLE && steps > 30) {
@@ -647,7 +680,7 @@ static void screenshotsNew() {
   press(a4, p, ms, BTN_A);
   for (int i = 0; i < M_HEAL; i++) press(a4, p, ms, BTN_A);
   press(a4, p, ms, BTN_B);
-  CHECK(w4.slot[1].injury < 60, "HEAL lowers injury: %d", w4.slot[1].injury);
+  CHECK(w4.slot[1].injury < 60, "HEAL lowers injury: %d", (int)w4.slot[1].injury);
   // element aura on a larva and a fresh egg
   World w5;
   uint32_t t5 = t;
@@ -664,6 +697,162 @@ static void screenshotsNew() {
     press(a5, p, ms, 0, 20);
     shot(a5, an[i]);
   }
+}
+
+// Eggs, separate tank clocks, the NORMAL element and the daily dungeon.
+static void testEggsDungeon() {
+  uint32_t t = makeTime(2026, 12, 16, 9, 0);
+  // NORMAL: no weakness, gets through every element
+  CHECK(elMult(NORMAL, FIRE) > 1.2f && elMult(NORMAL, DARK) > 1.2f, "NORMAL hits every element");
+  for (int e = 0; e < EL_BASIC; e++) CHECK(elMult((Element)e, NORMAL) == 1.0f, "nothing beats NORMAL (%d)", e);
+
+  // buy an egg in the shop: hatches into an L1 larva after 3 seconds
+  World w;
+  worldInit(w, t);
+  HostPlatform p(9);
+  p.t = t;
+  App a(w, p);
+  uint32_t ms = 1000;
+  a.begin(ms);
+  press(a, p, ms, BTN_B);  // empty tank: B goes to the egg shop
+  CHECK(a.scene == SC_NEW, "egg shop, scene=%d", a.scene);
+  shot(a, "33_egg_shop");
+  press(a, p, ms, BTN_A);
+  press(a, p, ms, BTN_B);
+  CHECK(w.slot[0].stage == EGG && w.slot[0].species == 1, "egg placed, stage=%d", w.slot[0].stage);
+  CHECK(elementOf(w, 0) < NORMAL, "shop eggs are never NORMAL");
+  press(a, p, ms, BTN_B, 40);  // dismiss the message
+  p.t = t + 2;
+  press(a, p, ms, 0, 20);
+  shot(a, "33_egg_hatching");
+  CHECK(w.slot[0].stage == EGG, "still an egg after 2 s");
+  p.t = t + 3;
+  press(a, p, ms, 0, 3);
+  CHECK(w.slot[0].stage == LARVA && larvaInstar(w.slot[0].growth) == 1, "hatched into L1, stage=%d", w.slot[0].stage);
+
+  // separate tank clocks: only the tank on screen lives
+  World w2;
+  worldInit(w2, t);
+  startLarva(w2.slot[0], 0, 1, t);
+  startLarva(w2.slot[1], 2, 2, t);
+  w2.slot[0].foodLeft = w2.slot[1].foodLeft = 80;
+  worldCatchUp(w2, t + 2 * HOUR, 1);
+  CHECK(w2.slot[0].growth > 5 && w2.slot[1].growth == 0, "only the active tank grows: %.1f %.1f",
+        w2.slot[0].growth, w2.slot[1].growth);
+  setActive(w2, 1, t + 2 * HOUR);
+  worldCatchUp(w2, t + 4 * HOUR, 1);
+  CHECK(w2.slot[1].growth > 5 && fabsf(w2.slot[0].growth - w2.slot[1].growth) < 3,
+        "the second tank catches up only when shown: %.1f %.1f", w2.slot[0].growth, w2.slot[1].growth);
+  // an adult left alone does not get older
+  World w3;
+  worldInit(w3, t);
+  w3.slot[2].stage = ADULT;
+  w3.slot[2].stageAt = t;
+  setActive(w3, 2, t);
+  setActive(w3, 0, t + HOUR);
+  setActive(w3, 2, t + 5 * HOUR);
+  CHECK(w3.slot[2].stageAt == t + 4 * HOUR, "the adult's clock skipped the 4 h it waited");
+
+  // dungeon: three tries a day, the rare egg chance grows with every win
+  World w4;
+  worldInit(w4, t);
+  CHECK(dungeonTriesLeft(w4, t) == DUNGEON_TRIES, "fresh tries");
+  for (int i = 0; i < DUNGEON_TRIES; i++) dungeonUseTry(w4, t + i * HOUR);
+  CHECK(dungeonTriesLeft(w4, t + 4 * HOUR) == 0, "tries used up");
+  CHECK(dungeonTriesLeft(w4, t + DAY) == DUNGEON_TRIES, "new tries the next day");
+  int r0 = rareEggRate(w4), firstRare = -1, eggs = 0;
+  for (int i = 0; i < 200 && firstRare < 0; i++) {
+    int before = rareEggRate(w4);
+    Loot l = dungeonLoot(w4, 777u + i * 7919u);
+    CHECK(l.n >= 1 && l.tier[0] == 0, "always a common prize");
+    for (int k = 0; k < l.n; k++) {
+      if (l.kind[k] == LOOT_RARE) firstRare = i + 1;
+      if (l.kind[k] == LOOT_EGG) eggs++;
+    }
+    if (firstRare < 0) CHECK(rareEggRate(w4) > before || before >= 500, "rate grows without a rare egg");
+  }
+  CHECK(r0 <= 10, "rare egg starts very rare: %d", r0);
+  CHECK(firstRare > 1 && w4.rareEggs == 1 && w4.pity == 0, "rare egg after %d wins, pity reset", firstRare);
+  printf("dungeon: rare egg after %d boss wins, %d normal eggs on the way\n", firstRare, eggs);
+  // hatch the rare egg: NORMAL element
+  CHECK(useEgg(w4, true, t, 4242) >= 0 && elementOf(w4, w4.active) == NORMAL, "rare egg hatches NORMAL");
+  for (int i = 0; i < 20; i++) {
+    w4.eggs = 1;
+    int s = useEgg(w4, false, t, 100 + i);
+    if (s < 0) break;
+    CHECK(elementOf(w4, s) != NORMAL, "normal eggs never give NORMAL");
+    w4.slot[s].stage = EMPTY;
+  }
+
+  // a boss fight from the menu, then the prize screen
+  World w5;
+  uint32_t t5 = t;
+  threeAdults(w5, t5, 4, 6, 8);
+  HostPlatform p5(31);
+  p5.t = t5;
+  App a5(w5, p5);
+  ms = 1000;
+  a5.begin(ms);
+  press(a5, p5, ms, BTN_A);
+  for (int i = 0; i < M_DUNGEON; i++) press(a5, p5, ms, BTN_A);
+  shot(a5, "34_menu_dungeon");
+  press(a5, p5, ms, BTN_B);
+  CHECK(a5.scene == SC_DUNGEON, "dungeon opens, scene=%d", a5.scene);
+  shot(a5, "34_dungeon");
+  int won = 0, fights = 0;
+  bool shotBoss = false;
+  // a champion team for the screenshots, so the first fight is a win
+  for (int i = 0; i < 3; i++) w5.slot[i].hp = 250, w5.slot[i].atk = 120, w5.slot[i].def = 90, w5.slot[i].spd = 60;
+  for (int f = 0; f < DUNGEON_TRIES; f++) {
+    press(a5, p5, ms, BTN_B);
+    if (a5.scene != SC_BATTLE) break;
+    fights++;
+    int steps = 0;
+    while (a5.scene == SC_BATTLE && steps < 20000) {
+      static const uint8_t K[3] = {BTN_A, BTN_B, BTN_C};
+      uint8_t b = (steps % 3 == 1) ? K[(steps / 3 * 7) % 3] : 0;
+      ms += 33;
+      a5.update(ms, b);
+      if (!shotBoss && steps == 60) {
+        shot(a5, "35_boss_fight");
+        shotBoss = true;
+      }
+      steps++;
+    }
+    press(a5, p5, ms, 0, 30);
+    press(a5, p5, ms, BTN_B);
+    if (a5.scene == SC_LOOT) {
+      won++;
+      if (won == 1) shot(a5, "36_loot");
+      press(a5, p5, ms, 0, 30);
+      press(a5, p5, ms, BTN_B);
+    }
+    for (int i = 0; i < 3; i++) w5.slot[i].injury = 0;  // healed between tries
+    press(a5, p5, ms, BTN_A);
+    for (int i = 0; i < M_DUNGEON; i++) press(a5, p5, ms, BTN_A);
+    press(a5, p5, ms, BTN_B);
+  }
+  CHECK(fights == DUNGEON_TRIES, "three boss fights a day: %d", fights);
+  press(a5, p5, ms, BTN_B);
+  CHECK(a5.scene == SC_DUNGEON, "no fourth try today");
+  shot(a5, "34_dungeon_done");
+  press(a5, p5, ms, BTN_C, 3);  // closes the message
+  for (int i = 0; i < 3; i++) CHECK(w5.slot[i].stage == ADULT, "the dungeon never kills");
+  printf("dungeon: won %d of %d boss fights\n", won, fights);
+  // the bag with eggs
+  w5.eggs = 2;
+  w5.rareEggs = 1;
+  w5.slot[3].stage = EMPTY;
+  press(a5, p5, ms, BTN_C);
+  press(a5, p5, ms, BTN_A);
+  for (int i = 0; i < M_BAG; i++) press(a5, p5, ms, BTN_A);
+  press(a5, p5, ms, BTN_B);
+  for (int i = 0; i < IT_COUNT + 1; i++) press(a5, p5, ms, BTN_A);
+  shot(a5, "37_bag_eggs");
+  press(a5, p5, ms, BTN_B);
+  CHECK(w5.slot[3].stage == EGG && elementOf(w5, 3) == NORMAL && w5.active == 3, "rare egg from the bag: st=%d el=%d act=%d scene=%d eggs=%d", w5.slot[3].stage, elementOf(w5, 3), w5.active, a5.scene, w5.rareEggs);
+  press(a5, p5, ms, BTN_B, 30);
+  shot(a5, "37_rare_egg");
 }
 
 // Every species' grub at L1, L2 and L3 (start and end) on one real-size scale.
@@ -766,6 +955,7 @@ int main(int argc, char **argv) {
   screenshots();
   testZipItems();
   screenshotsNew();
+  testEggsDungeon();
   larvaScale();
   printf(fails ? "%d CHECK(S) FAILED\n" : "ALL CHECKS PASSED\n", fails);
   return fails ? 1 : 0;

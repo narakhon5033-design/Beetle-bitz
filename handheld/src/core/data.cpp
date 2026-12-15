@@ -4,12 +4,12 @@ namespace bb {
 
 #define HEX(h) rgb565(((h) >> 16) & 255, ((h) >> 8) & 255, (h) & 255)
 
-const char *const EL_NAME[EL_COUNT] = {"EARTH", "WATER", "WIND", "FIRE", "THUNDER", "LIGHT", "DARK"};
+const char *const EL_NAME[EL_COUNT] = {"EARTH", "WATER", "WIND", "FIRE", "THUNDER", "LIGHT", "DARK", "NORMAL"};
 const uint16_t EL_COLOR[EL_COUNT] = {HEX(0xc88a3a), HEX(0x3a9af0), HEX(0x6edcaa), HEX(0xff5a2a),
-                                     HEX(0xffd830), HEX(0xfff2b8), HEX(0x8a46c8)};
-const char *const EL_SKILL1[EL_COUNT] = {"ROCK BASH", "AQUA JET", "GUST", "EMBER", "SPARK", "FLASH", "SHADOW"};
+                                     HEX(0xffd830), HEX(0xfff2b8), HEX(0x8a46c8), HEX(0xf0a8e0)};
+const char *const EL_SKILL1[EL_COUNT] = {"ROCK BASH", "AQUA JET", "GUST", "EMBER", "SPARK", "FLASH", "SHADOW", "STAR STRIKE"};
 const char *const EL_SKILL2[EL_COUNT] = {"QUAKE", "TIDAL WAVE", "TORNADO", "INFERNO", "THUNDERBOLT", "HOLY RAY",
-                                         "NIGHTMARE"};
+                                         "NIGHTMARE", "PRISM BURST"};
 
 const FoodInfo FOODS[FOOD_COUNT] = {
     //  name        grow   hp     atk    def    spd    heat

@@ -79,7 +79,23 @@ Fighter cpuFighter(uint32_t &rng, int league) {
   be.def = (uint8_t)(s.def * m);
   be.spd = (uint8_t)(s.spd * m);
   be.sizeMm = (uint8_t)(s.mmMin + (s.mmMax - s.mmMin) * (0.35f + 0.12f * league + (r() % 10) / 100.0f));
-  return fighterFromBeetle(be, -1, (uint8_t)(r() % EL_COUNT));
+  return fighterFromBeetle(be, -1, (uint8_t)(r() % EL_BASIC));
+}
+
+Fighter bossFighter(uint32_t now) {
+  Beetle be;
+  memset(&be, 0, sizeof(be));
+  be.species = bossSpecies(now);
+  const Species &s = SPECIES[be.species];
+  be.hp = s.hp;
+  be.atk = (uint8_t)(s.atk * 1.15f);
+  be.def = (uint8_t)(s.def * 1.05f);
+  be.spd = s.spd;
+  // a giant: a third bigger than the record beetle of its kind
+  be.sizeMm = (uint8_t)(s.mmMax * 4 / 3 > 255 ? 255 : s.mmMax * 4 / 3);
+  Fighter f = fighterFromBeetle(be, -1, bossElement(now));
+  f.maxHp = f.hp = (int16_t)(be.hp * BOSS_HP);
+  return f;
 }
 
 void battleStart(Battle &b, uint32_t seed) {
@@ -217,6 +233,10 @@ static void doAction(Battle &b, int side, Symbol s) {
         case THUNDER: if (alive(d)) d.stun = 1; break;    // stunned next turn
         case LIGHT: a.hp = a.hp + a.maxHp / 6 > a.maxHp ? a.maxHp : a.hp + a.maxHp / 6; break;
         case DARK: d.defMult *= 0.75f; break;             // weakens the shell
+        case NORMAL:                                       // prism: shell down and a heal
+          d.defMult *= 0.85f;
+          a.hp = a.hp + a.maxHp / 10 > a.maxHp ? a.maxHp : a.hp + a.maxHp / 10;
+          break;
         default: break;
       }
       break;

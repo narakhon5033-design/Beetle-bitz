@@ -52,6 +52,10 @@ enum Icon : uint8_t {
   IC_FLOOD,
   IC_HEAT,
   IC_QUAKE,
+  IC_EGG,
+  IC_RARE_EGG,
+  IC_DUNGEON,
+  IC_BOSS,
   IC_COUNT
 };
 

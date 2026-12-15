@@ -47,8 +47,8 @@ void drawIconFaded(Gfx &g, Icon id, int cx, int cy, int s, float fade, uint16_t 
 }
 
 Icon elementIcon(uint8_t el) {
-  static const Icon E[7] = {IC_EL_EARTH, IC_WATER, IC_EL_WIND, IC_EL_FIRE, IC_EL_THUNDER, IC_EL_LIGHT, IC_EL_DARK};
-  return E[el % 7];
+  static const Icon E[8] = {IC_EL_EARTH, IC_WATER, IC_EL_WIND, IC_EL_FIRE, IC_EL_THUNDER, IC_EL_LIGHT, IC_EL_DARK, IC_STAR};
+  return E[el % 8];
 }
 
 }  // namespace bb''']

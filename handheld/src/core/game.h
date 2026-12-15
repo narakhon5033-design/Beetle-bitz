@@ -7,7 +7,9 @@
 
 namespace bb {
 
-enum Stage : uint8_t { EMPTY, LARVA, PUPA, ADULT, DEAD };
+enum Stage : uint8_t { EMPTY, LARVA, PUPA, ADULT, DEAD, EGG };
+// A new egg hatches into an L1 larva after a few seconds.
+constexpr uint32_t EGG_HATCH_S = 3;
 
 // Timing (seconds). Tuned for a pocket pet you check a few times a day.
 constexpr uint32_t MIN = 60, HOUR = 3600, DAY = 86400;
@@ -56,7 +58,8 @@ struct BookEntry {
 
 constexpr int SLOTS = 4;
 constexpr int BOOK_MAX = 48;
-constexpr uint32_t SAVE_MAGIC = 0xBEE71E05;
+constexpr uint32_t SAVE_MAGIC = 0xBEE71E06;
+constexpr uint32_t SAVE_MAGIC_V5 = 0xBEE71E05;  // before eggs, the dungeon and tank clocks
 constexpr uint32_t SAVE_MAGIC_V4 = 0xBEE71E04;  // before elements, skills and disasters
 constexpr uint32_t SAVE_MAGIC_V3 = 0xBEE71E03;  // older saves without WorldExt
 
@@ -104,7 +107,45 @@ struct World {
     uint16_t disHits;  // times it has hurt the beetle
     uint32_t disAt;    // when it started
   } ext2[SLOTS];
+  // Added in version 6.
+  // Each tank keeps its own time: only the tank on screen lives, the others
+  // wait. idleAt is when a tank was left (0 = it is the one on screen).
+  uint32_t idleAt[SLOTS];
+  uint8_t eggs, rareEggs;  // eggs in the bag (rare = NORMAL element)
+  uint32_t dunDay;         // day the dungeon tries below count for
+  uint8_t dunTries;        // boss fights started that day
+  uint8_t pity;            // boss wins since the last rare egg
+  uint16_t bossWins;
 };
+
+// Shows tank i on the home screen. The tank left behind stops its clock and
+// the new one picks up where it stopped.
+void setActive(World &w, int i, uint32_t now);
+// Puts an egg of this species and element in tank i.
+void placeEgg(World &w, int i, uint8_t species, uint8_t el, uint8_t nameIdx, uint32_t now, uint32_t rnd);
+// Hatches eggs that have waited EGG_HATCH_S. Returns the slot hatched, or -1.
+int hatchEggs(World &w, uint32_t now);
+// Uses an egg from the bag: random species, random element (NORMAL for the
+// rare one) in an empty tank. Returns the tank, -1 if no egg, -2 if no room.
+int useEgg(World &w, bool rare, uint32_t now, uint32_t rnd);
+
+// Daily dungeon: a few boss fights a day. The boss changes every day.
+constexpr int DUNGEON_TRIES = 3;
+int dungeonTriesLeft(const World &w, uint32_t now);
+void dungeonUseTry(World &w, uint32_t now);
+Element bossElement(uint32_t now);
+uint8_t bossSpecies(uint32_t now);
+// Chance of the rare egg on the next boss win, in tenths of a percent. It
+// starts tiny and grows with every win that did not give one.
+int rareEggRate(const World &w);
+// Prizes for beating the boss: put in the bag. kind: Item, or LOOT_EGG / LOOT_RARE.
+constexpr uint8_t LOOT_EGG = 100, LOOT_RARE = 101;
+struct Loot {
+  uint8_t n;
+  uint8_t kind[4];
+  uint8_t tier[4];  // 0 common, 1 medium, 2 big, 3 rare
+};
+Loot dungeonLoot(World &w, uint32_t rnd);
 
 // Gives a new larva in slot i its random element and the starting skills.
 void slotNew(World &w, int i, uint32_t rnd);

@@ -51,6 +51,10 @@ Fighter fighterFromWire(const FighterWire &w);
 FighterWire wireFromFighter(const Fighter &f);
 // CPU opponent for an arena league (0..4).
 Fighter cpuFighter(uint32_t &rng, int league);
+// The dungeon boss of the day: one big beetle of the day's element with the
+// HP of several.
+Fighter bossFighter(uint32_t now);
+constexpr float BOSS_HP = 3.6f;
 
 void battleStart(Battle &b, uint32_t seed);
 void makeReel(const Fighter &f, Symbol out[REEL]);

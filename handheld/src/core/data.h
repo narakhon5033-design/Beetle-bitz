@@ -8,15 +8,21 @@ namespace bb {
 
 // Seven elements, given at random to every larva and shown as its aura.
 // fire > wind > earth > thunder > water > fire; light and dark beat each other.
-enum Element : uint8_t { EARTH, WATER, WIND, FIRE, THUNDER, LIGHT, DARK, EL_COUNT };
+enum Element : uint8_t { EARTH, WATER, WIND, FIRE, THUNDER, LIGHT, DARK, NORMAL, EL_COUNT };
+// Eggs from the shop and the dungeon roll one of the first seven. NORMAL only
+// comes from the rare dungeon egg: it has no weakness and hits every element.
+constexpr int EL_BASIC = 7;
 inline bool elBeats(Element a, Element d) {
   static const Element t[5] = {THUNDER, FIRE, EARTH, WIND, WATER};  // what each of the first five beats
+  if (a == NORMAL || d == NORMAL) return false;
   if (a == LIGHT) return d == DARK;
   if (a == DARK) return d == LIGHT;
   return d < LIGHT && t[a] == d;
 }
 // Element skills: 1.5x on a weak element, 0.7x on a strong one.
 inline float elMult(Element atk, Element def) {
+  if (atk == NORMAL) return 1.25f;   // gets through every element
+  if (def == NORMAL) return 1.0f;    // and nothing is strong against it
   if (elBeats(atk, def)) return 1.5f;
   if (elBeats(def, atk) && atk < LIGHT) return 0.7f;
   return 1.0f;

@@ -26,8 +26,8 @@ const SkillDef SKILLS[SK_COUNT] = {
 };
 
 // Card-sized names (at most 7 letters) for the element skills.
-static const char *const EL_SHORT1[EL_COUNT] = {"ROCK", "AQUA", "GUST", "EMBER", "SPARK", "FLASH", "SHADOW"};
-static const char *const EL_SHORT2[EL_COUNT] = {"QUAKE", "TIDAL", "TORNADO", "INFERNO", "BOLT", "HOLY", "NIGHT"};
+static const char *const EL_SHORT1[EL_COUNT] = {"ROCK", "AQUA", "GUST", "EMBER", "SPARK", "FLASH", "SHADOW", "STAR"};
+static const char *const EL_SHORT2[EL_COUNT] = {"QUAKE", "TIDAL", "TORNADO", "INFERNO", "BOLT", "HOLY", "NIGHT", "PRISM"};
 
 const char *skillName(uint8_t species, uint8_t el, uint8_t id, bool shortName) {
   bool rhino = SPECIES[species % SPECIES_COUNT].horn;
@@ -45,7 +45,7 @@ const char *skillName(uint8_t species, uint8_t el, uint8_t id, bool shortName) {
 
 void slotNew(World &w, int i, uint32_t rnd) {
   memset(&w.ext2[i], 0, sizeof(w.ext2[i]));
-  w.ext2[i].el = (uint8_t)(rnd % EL_COUNT + 1);
+  w.ext2[i].el = (uint8_t)(rnd % EL_BASIC + 1);
   static const uint8_t START[4] = {SK_RAM, SK_ELEM1, SK_SPECIAL, SK_ELEM2};
   memcpy(w.ext2[i].equip, START, 4);
 }
@@ -53,6 +53,11 @@ void slotNew(World &w, int i, uint32_t rnd) {
 bool worldLoad(World &w, uint32_t n) {
   bool ok = false;
   if (w.magic == SAVE_MAGIC && n == sizeof(World)) return true;
+  if (w.magic == SAVE_MAGIC_V5 && n == offsetof(World, idleAt)) {
+    memset((uint8_t *)&w + n, 0, sizeof(World) - n);
+    w.magic = SAVE_MAGIC;
+    return true;
+  }
   if (w.magic == SAVE_MAGIC_V4 && n == offsetof(World, ext2)) ok = true;
   if (w.magic == SAVE_MAGIC_V3 && n == offsetof(World, ext)) ok = true;
   if (!ok) return false;
@@ -61,6 +66,131 @@ bool worldLoad(World &w, uint32_t n) {
   // beetles from before elements: give each one now
   for (int i = 0; i < SLOTS; i++) slotNew(w, i, w.lastSim * 2654435761u + i * 40503u + w.slot[i].born);
   return true;
+}
+
+void setActive(World &w, int i, uint32_t now) {
+  i = i < 0 ? 0 : i % SLOTS;
+  if (i == w.active) return;
+  w.idleAt[w.active] = now;
+  uint32_t since = w.idleAt[i];
+  w.active = (uint8_t)i;
+  w.idleAt[i] = 0;
+  if (!since || now <= since || zipped(w, i)) return;  // a boxed tank counts its own pause
+  // the clocks that count from a start time skip the time the tank waited
+  uint32_t away = now - since;
+  Beetle &b = w.slot[i];
+  if (b.stage == PUPA || b.stage == ADULT) b.stageAt += away;
+  if (w.ext2[i].dis) w.ext2[i].disAt += away;
+}
+
+void placeEgg(World &w, int i, uint8_t species, uint8_t el, uint8_t nameIdx, uint32_t now, uint32_t rnd) {
+  Beetle &b = w.slot[i];
+  memset(&b, 0, sizeof(b));
+  b.stage = EGG;
+  b.species = species % SPECIES_COUNT;
+  b.nameIdx = nameIdx % NAME_COUNT;
+  b.born = b.stageAt = now;
+  memset(&w.ext[i], 0, sizeof(w.ext[i]));
+  slotNew(w, i, rnd);
+  w.ext2[i].el = (uint8_t)(el % EL_COUNT + 1);
+}
+
+int hatchEggs(World &w, uint32_t now) {
+  int got = -1;
+  for (int i = 0; i < SLOTS; i++) {
+    Beetle &b = w.slot[i];
+    if (b.stage != EGG || now < b.stageAt + EGG_HATCH_S) continue;
+    startLarva(b, b.species, b.nameIdx, now);
+    got = i;
+  }
+  return got;
+}
+
+int useEgg(World &w, bool rare, uint32_t now, uint32_t rnd) {
+  uint8_t &n = rare ? w.rareEggs : w.eggs;
+  if (!n) return -1;
+  int slot = -1;
+  if (w.slot[w.active].stage == EMPTY) slot = w.active;
+  for (int i = 0; i < SLOTS && slot < 0; i++)
+    if (w.slot[i].stage == EMPTY) slot = i;
+  if (slot < 0) return -2;
+  n--;
+  uint32_t r = rnd * 2654435761u + 12345u;
+  uint8_t sp = (uint8_t)((r >> 8) % SPECIES_COUNT);
+  uint8_t el = rare ? NORMAL : (uint8_t)((r >> 16) % EL_BASIC);
+  placeEgg(w, slot, sp, el, (uint8_t)((r >> 3) % NAME_COUNT), now, rnd);
+  setActive(w, slot, now);
+  return slot;
+}
+
+static uint32_t dayOf(uint32_t now) { return now / DAY; }
+
+int dungeonTriesLeft(const World &w, uint32_t now) {
+  if (w.dunDay != dayOf(now)) return DUNGEON_TRIES;
+  return w.dunTries >= DUNGEON_TRIES ? 0 : DUNGEON_TRIES - w.dunTries;
+}
+
+void dungeonUseTry(World &w, uint32_t now) {
+  if (w.dunDay != dayOf(now)) {
+    w.dunDay = dayOf(now);
+    w.dunTries = 0;
+  }
+  if (w.dunTries < 255) w.dunTries++;
+}
+
+Element bossElement(uint32_t now) { return (Element)(dayOf(now) % EL_BASIC); }
+uint8_t bossSpecies(uint32_t now) { return (uint8_t)((dayOf(now) * 5 + 3) % SPECIES_COUNT); }
+
+int rareEggRate(const World &w) {
+  int r = 5 + 15 * w.pity;  // 0.5%, then +1.5% for every win without one
+  return r > 500 ? 500 : r;
+}
+
+static void lootAdd(Loot &l, uint8_t kind, uint8_t tier) {
+  if (l.n < 4) {
+    l.kind[l.n] = kind;
+    l.tier[l.n++] = tier;
+  }
+}
+
+Loot dungeonLoot(World &w, uint32_t rnd) {
+  Loot l;
+  memset(&l, 0, sizeof(l));
+  uint32_t r = rnd ? rnd : 1;
+  auto roll = [&](uint32_t n) {
+    r ^= r << 13;
+    r ^= r >> 17;
+    r ^= r << 5;
+    return r % n;
+  };
+  auto give = [&](uint8_t &slot) {
+    if (slot < ITEM_MAX) slot++;
+  };
+  // common: always one food or water
+  uint8_t c = roll(2) ? IT_FOOD : IT_WATER;
+  give(w.items[c]);
+  lootAdd(l, c, 0);
+  // medium: a time item or vitamins, half the time
+  if (roll(100) < 50) {
+    uint8_t m = roll(3) ? IT_TIME : IT_VITA;
+    give(w.items[m]);
+    lootAdd(l, m, 1);
+  }
+  // big: an egg of a random species and element
+  if (roll(100) < 12) {
+    give(w.eggs);
+    lootAdd(l, LOOT_EGG, 2);
+  }
+  // the rare NORMAL egg: tiny at first, a little better every time
+  w.bossWins++;
+  if ((int)roll(1000) < rareEggRate(w)) {
+    give(w.rareEggs);
+    lootAdd(l, LOOT_RARE, 3);
+    w.pity = 0;
+  } else if (w.pity < 255) {
+    w.pity++;
+  }
+  return l;
 }
 
 bool fixDisaster(World &w, int i) {
@@ -475,13 +605,13 @@ uint8_t worldCatchUp(World &w, uint32_t now, uint32_t seed) {
   while (now - w.lastSim >= MIN) {
     w.lastSim += MIN;
     for (int i = 0; i < SLOTS; i++)
-      if (!zipped(w, i)) {  // boxed: time stands still
+      if (!zipped(w, i) && i == w.active) {  // boxed or not on screen: time stands still
         ev |= stepMinute(w, w.slot[i], w.lastSim, rng);
         ev |= stepDisaster(w, i, w.lastSim, rng);
       }
   }
   for (int i = 0; i < SLOTS; i++)
-    if (!zipped(w, i)) {
+    if (!zipped(w, i) && i == w.active) {
       ev |= alertsFor(w.slot[i]);
       if (w.ext2[i].dis) ev |= AL_DISASTER;
     }
