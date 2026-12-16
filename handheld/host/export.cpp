@@ -2,6 +2,7 @@
 //   make models
 #include <stdio.h>
 #include <string>
+#include "creatures.h"
 #include "models.h"
 #include "sprites.h"
 
@@ -90,6 +91,31 @@ int main(int argc, char **argv) {
     }
     sh.save(dir + "/" + KEY[i] + ".ppm");
   }
-  printf("exported %d models to %s\n", SPECIES_COUNT, dir.c_str());
+  // the dungeon bosses: front / top / side the same way
+  static const char *const CKEY[CREATURES] = {"boss-centipede", "boss-scorpion", "boss-tarantula", "boss-assassin",
+                                              "boss-bombardier", "boss-hornet"};
+  static uint16_t cbuf[170 * 110];
+  for (int i = 0; i < CREATURES; i++) {
+    sh.fillRect(0, 0, Sheet::W, Sheet::H, rgb565(0x3a, 0x32, 0x44));
+    char t[48];
+    snprintf(t, sizeof(t), "BOSS: %s  %dMM", CREATURE_NAME[i], CREATURE_MM[i]);
+    sh.text(10, 8, t, C_GOLD, 2);
+    View vs[3] = {VIEW_FRONT, VIEW_TOP, VIEW_SIDE};
+    const char *vn[3] = {"FRONT", "TOP", "SIDE"};
+    for (int v = 0; v < 3; v++) {
+      Px p(170, 110, cbuf);
+      Model3D md(p, vs[v], 85, 62);
+      buildCreature(md, i, 1);
+      md.render();
+      p.outline(rgb565(13, 8, 6));
+      int x0, y0, x1, y1;
+      if (!p.bbox(x0, y0, x1, y1)) continue;
+      int sc = (x1 - x0) > 110 || (y1 - y0) > 80 ? 2 : 3;
+      p.blit(sh, v * 360 + 180 - (x0 + x1 + 1) * sc / 2, 158 - (y0 + y1 + 1) * sc / 2, sc);
+      sh.text(v * 360 + 180, 284, vn[v], C_WHITE, 1, MIDDLE);
+    }
+    sh.save(dir + "/" + CKEY[i] + ".ppm");
+  }
+  printf("exported %d models and %d bosses to %s\n", SPECIES_COUNT, CREATURES, dir.c_str());
   return 0;
 }

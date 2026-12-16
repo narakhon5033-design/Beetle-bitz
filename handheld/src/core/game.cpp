@@ -1,4 +1,5 @@
 #include "game.h"
+#include "creatures.h"
 #include <stddef.h>
 #include <string.h>
 
@@ -279,7 +280,7 @@ void dungeonUseTry(World &w, uint32_t now) {
 
 Element bossElement(uint32_t now) { return (Element)(dayOf(now) % EL_BASIC); }
 uint8_t bossSpecies(uint32_t now) { return (uint8_t)((dayOf(now) * 5 + 3) % SPECIES_COUNT); }
-uint8_t bossKind(uint32_t now) { return (uint8_t)((dayOf(now) * 3 + 1) % 5); }
+uint8_t bossKind(uint32_t now) { return (uint8_t)((dayOf(now) * 5 + 1) % CREATURES); }
 uint8_t bossPrize(uint32_t now) { return (uint8_t)((dayOf(now) * 7 + 2) % SPECIES_COUNT); }
 
 int rareEggRate(const World &w) {

@@ -5,12 +5,14 @@
 
 namespace bb {
 
-const char *const CREATURE_NAME[CREATURES] = {"CENTIPEDE", "SCORPION", "TARANTULA", "ASSASSIN BUG", "BOMBARDIER"};
-const char *const CREATURE_NAME_TH[CREATURES] = {"ตะขาบยักษ์", "แมงป่องช้าง", "บึ้งสีน้ำเงิน", "มวนเพชฌฆาต", "ด้วงตด"};
-const char *const CREATURE_SKILL[CREATURES] = {"VENOM CLAW", "TAIL STING", "FANG BITE", "STAB BEAK", "HOT BLAST"};
-// bleed (saw stag), stun (black bull), drain (Neptune), pierce (giraffe), hit all (Caucasus)
-const uint8_t CREATURE_BASE[CREATURES] = {7, 6, 4, 5, 2};
-const uint8_t CREATURE_MM[CREATURES] = {235, 190, 175, 170, 165};
+const char *const CREATURE_NAME[CREATURES] = {"CENTIPEDE", "SCORPION", "TARANTULA", "ASSASSIN BUG", "BOMBARDIER",
+                                                  "GIANT HORNET"};
+const char *const CREATURE_NAME_TH[CREATURES] = {"ตะขาบยักษ์", "แมงป่องช้าง", "บึ้งสีน้ำเงิน", "มวนเพชฌฆาต", "ด้วงตด", "ต่อหัวเสือ"};
+const char *const CREATURE_SKILL[CREATURES] = {"VENOM CLAW", "TAIL STING", "FANG BITE", "STAB BEAK", "HOT BLAST", "TWIN STING"};
+// bleed (saw stag), stun (black bull), drain (Neptune), pierce (giraffe), hit all (Caucasus),
+// hits twice (twin-horned rhino)
+const uint8_t CREATURE_BASE[CREATURES] = {7, 6, 4, 5, 2, 1};
+const uint8_t CREATURE_MM[CREATURES] = {235, 190, 175, 170, 165, 180};
 
 static uint16_t hx(uint32_t v) { return rgb565((v >> 16) & 255, (v >> 8) & 255, v & 255); }
 
@@ -94,6 +96,30 @@ void buildCreature(Model3D &m, uint8_t kind, int frame) {
       for (int i = 0; i < 3; i++) {
         float bx = 4 - i * 5, f = (i + frame) & 1 ? 1 : -1;
         tube3(m, {bx, 3, 3}, {bx + 3 - i * 4, 11, 7}, {bx + 5 - i * 7 + f, 15, -5}, 0.6f, 0.4f, blk, true);
+      }
+      break;
+    }
+    case 5: {  // giant hornet (Vespa mandarinia): orange head, dark thorax, banded abdomen, wings beating
+      const uint16_t head = hx(0xe8962a), thx = hx(0x2a1a10), yel = hx(0xf2b41e), band = hx(0x3a2412),
+                     wing = hx(0xc8d6de), leg = hx(0xb47a24), blk = hx(0x120c08);
+      m.blob({15, 0, 6}, {3.4f, 4.2f, 3.4f}, head, true);
+      m.blob({16, 3, 7}, {1.8f, 1.3f, 2.4f}, blk, false);  // big dark eyes
+      m.blob({16, -3, 7}, {1.8f, 1.3f, 2.4f}, blk, false);
+      tube3(m, {18, 1.5f, 4.5f}, {20.5f, 2, 4}, {21, 0.6f, 3.6f}, 0.8f, 0.4f, blk, true);  // jaws
+      tube3(m, {17, 1.4f, 9}, {21, 3.5f, 13}, {26, 5, 12}, 0.45f, 0.3f, blk, true);         // antennae
+      m.blob({8, 0, 6.5f}, {5, 4, 4}, thx, true);
+      m.blob({3.2f, 0, 6}, {1.3f, 1.1f, 1.1f}, thx, false);  // the thin waist
+      for (int i = 0; i < 6; i++) {  // abdomen: yellow and brown bands, tapering to the sting
+        float x = -1.5f - i * 3.1f, r = 5.2f - i * 0.55f - (i == 0 ? 1.2f : 0);
+        m.blob({x, 0, 5.6f - i * 0.25f}, {2.4f, r, r * 0.9f}, i & 1 ? band : yel, true);
+      }
+      tube2(m, {-18.5f, 0, 4.4f}, {-22.5f, 0, 3.6f}, 0.7f, 0.15f, blk, false);  // the sting
+      float up = frame ? 4.5f : -1.0f;  // wing beat
+      tube3(m, {8, 3, 9}, {0, 9, 10 + up}, {-12, 11, 9.5f + up}, 1.0f, 2.6f, wing, true);
+      tube3(m, {6, 3, 9}, {-2, 7, 9.5f + up * 0.6f}, {-10, 8, 9 + up * 0.6f}, 0.8f, 1.8f, wing, true);
+      for (int i = 0; i < 3; i++) {
+        float bx = 10 - i * 2.6f, f = (i + frame) & 1 ? 1 : -1;
+        tube3(m, {bx, 3, 4}, {bx + 2 - i * 3, 8, 2}, {bx + 3 - i * 5 + f, 10, -4}, 0.7f, 0.45f, leg, true);
       }
       break;
     }

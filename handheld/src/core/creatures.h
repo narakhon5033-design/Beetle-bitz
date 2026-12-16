@@ -1,13 +1,13 @@
 // Dungeon bosses: venomous arthropods, built from the same 3D blobs and tubes
 // as the beetles. 0 centipede, 1 scorpion, 2 tarantula, 3 assassin bug,
-// 4 bombardier beetle.
+// 4 bombardier beetle, 5 giant hornet.
 #pragma once
 #include "gfx.h"
 #include "model3d.h"
 
 namespace bb {
 
-constexpr int CREATURES = 5;
+constexpr int CREATURES = 6;
 extern const char *const CREATURE_NAME[CREATURES];
 extern const char *const CREATURE_NAME_TH[CREATURES];
 extern const char *const CREATURE_SKILL[CREATURES];

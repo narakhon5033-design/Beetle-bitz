@@ -11,6 +11,7 @@
 #include <string.h>
 #include <string>
 #include <vector>
+#include "../src/core/creatures.h"
 #include "app.h"
 #include "sprites.h"
 
@@ -1597,8 +1598,8 @@ static void testKeeper() {
 // The dungeon boss of each day is a venomous creature; A shows today's prize.
 static void testBosses() {
   uint32_t t0 = makeTime(2026, 12, 20, 10, 0);
-  bool seen[5] = {};
-  for (int d = 0; d < 5; d++) {
+  bool seen[CREATURES] = {};
+  for (int d = 0; d < CREATURES; d++) {
     uint32_t t = t0 + d * DAY;
     World w;
     uint32_t tt = t;
@@ -1636,7 +1637,9 @@ static void testBosses() {
       shot(a, "59_status_tags");
     }
   }
-  CHECK(seen[0] + seen[1] + seen[2] + seen[3] + seen[4] == 5, "five creatures over five days");
+  int nSeen = 0;
+  for (int i = 0; i < CREATURES; i++) nSeen += seen[i];
+  CHECK(nSeen == CREATURES, "every creature over %d days, saw %d", CREATURES, nSeen);
   // a rare egg remembers the day's prize species
   World w;
   uint32_t t = t0;
