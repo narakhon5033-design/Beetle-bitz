@@ -3568,8 +3568,27 @@ void App::finishGame() {
 }
 
 void App::drawGame(Gfx &g) {
-  frame(g, C_LEAF);
-  for (int l = 0; l < 3; l++) g.fillRect(LANE_X[l] - 22, 30, 44, 186, l == lane ? rgb565(0xd4, 0xee, 0xbc) : C_LEAF2);
+  // up in the sky: our beetle flies under the falling things and catches them
+  frame(g, rgb565(0x9c, 0xd4, 0xf4));
+  for (int y = 0; y < 240; y += 4) {  // a soft sky: deeper blue at the top
+    float k = y / 240.0f;
+    uint16_t c = mix565(rgb565(0x6c, 0xb4, 0xec), rgb565(0xd8, 0xf0, 0xfc), k);
+    int dy = y + 2 - CENTER, dx = (int)sqrtf((float)(119 * 119 - (dy * dy < 119 * 119 ? dy * dy : 119 * 119)));
+    g.fillRect(CENTER - dx, y, dx * 2, 4, c);
+  }
+  // faint clouds drift down past us, so the beetle seems to climb
+  for (int i = 0; i < 6; i++) {
+    int cx = 20 + (i * 83) % 200;
+    int cy = (int)((i * 61 + (ms - gameAt) / 28) % 300) - 30;
+    uint16_t cc = rgb565(0xee, 0xf8, 0xff);
+    int r = 9 + (i * 5) % 7;
+    g.fillCircle(cx, cy, r, cc);
+    g.fillCircle(cx + r, cy + 3, r - 2, cc);
+    g.fillCircle(cx - r, cy + 4, r - 3, cc);
+    g.fillEllipse(cx, cy + 6, r * 2, r / 2 + 2, cc);
+  }
+  // the lane we are in, very faint
+  g.fillRect(LANE_X[lane] - 22, 60, 44, 150, rgb565(0xb4, 0xde, 0xf8));
   // timer, score, hearts
   uint32_t el = ms - gameAt;
   g.bar(CENTER - 50, 12, 100, 6, 1 - (float)el / GAME_MS, C_GOLD, C_PANEL);
@@ -3586,15 +3605,24 @@ void App::drawGame(Gfx &g) {
     if (d.kind == 2) g.fillCircle(LANE_X[d.lane], (int)d.y, 18, C_WHITE);
     drawIcon(g, ic, LANE_X[d.lane], (int)d.y, 2);
   }
-  // the catcher: a leaf cup under the chosen lane
-  int x = LANE_X[lane];
+  // the catcher: our own beetle, flying, gliding over to the chosen lane
+  float tx = (float)LANE_X[lane];
+  if (flyX < 1) flyX = tx;
+  flyX += (tx - flyX) * 0.35f;
+  int x = (int)flyX;
   bool flash = ms - catchFlashAt < 200;
-  uint16_t cup = flash && catchFlashKind == 1 ? C_RED : rgb565(0x3e, 0x86, 0x30);
-  g.fillEllipse(x, CATCH_Y + 8, 24, 9, cup);
-  g.fillEllipse(x, CATCH_Y + 4, 20, 5, shade(cup, 1.4f));
+  if (flash) g.fillCircle(x, CATCH_Y, 26, catchFlashKind == 1 ? rgb565(0xff, 0x8a, 0x8a) : rgb565(0xff, 0xf0, 0xa0));
+  const Beetle &b = cur();
+  uint8_t sp = b.stage == EMPTY ? 0 : b.species;
+  uint8_t mm = b.sizeMm ? b.sizeMm : SPECIES[sp].mmMax;
+  float zoom = 60.0f / (mm * 62.0f / 172.0f);  // the same size on screen whatever the species
+  float bob = sinf(ms / 160.0f) * 2;
+  float tilt = (tx - flyX) * 0.01f;            // leans into the turn
+  drawBeetle3D(g, sp, mm, x, CATCH_Y + 18 + (int)bob, zoom, 1.5708f + tilt, 0.9f, 0,
+               0.5f + 0.5f * sinf(ms / 22.0f), 14);
   for (int l = 0; l < 3; l++) {
     static const char *const K[3] = {"A", "B", "C"};
-    g.text(LANE_X[l], 206, K[l], l == lane ? C_INK : C_DIM, 1, MIDDLE);
+    g.text(LANE_X[l], 214, K[l], l == lane ? C_INK : C_DIM, 1, MIDDLE);
   }
 }
 

@@ -116,6 +116,7 @@ class App {
   uint32_t slideFlashAt = 0;
   uint8_t stk[2] = {0, 0};                            // presses landed this round, each side
   uint8_t lastPickStk = 0;
+  float flyX = 0;  // catch game: where our flying beetle is now
   void slidePress(bool ok, float d);
   float slidePos() const;
   Challenge chal = CH_SHAKE;
