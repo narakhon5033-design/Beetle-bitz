@@ -1142,6 +1142,24 @@ static const char ICONS[IC_COUNT][16][17] = {
         "..kkkkkkkkkkkk..",
         "................",
     },
+    {  // hornet
+        ".......k........",
+        ".......kk.......",
+        "......kyyk......",
+        ".....kkkkkk.....",
+        ".....kyyyyk.....",
+        "....kkkkkkkk....",
+        "..swwkyyyyyykws.",
+        ".swwwkkkkkkwwws.",
+        "sww.kyyyyyyk.wws",
+        "sw...kyyyyk...ws",
+        "......kkkk......",
+        ".....kykkyk.....",
+        ".....kyyyyk.....",
+        "......kkkk......",
+        ".....k....k.....",
+        "................",
+    },
 };
 
 void drawIcon(Gfx &g, Icon id, int cx, int cy, int s) {

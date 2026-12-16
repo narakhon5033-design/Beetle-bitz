@@ -2032,7 +2032,7 @@ void App::draw(Gfx &g) {
     case SC_GAME: drawGame(g); break;
     case SC_GAME_END: {
       frame(g, C_BG);
-      g.text(CENTER, 40, hearts ? "TIME UP!" : "OUCH! ANTS", C_GOLD, 2, MIDDLE);
+      g.text(CENTER, 40, hearts ? "TIME UP!" : "OUCH! HORNET", C_GOLD, 2, MIDDLE);
       drawIcon(g, IC_STAR, CENTER - 24, 72, 2);
       char buf[16];
       snprintf(buf, sizeof(buf), "%d", score);
@@ -3601,7 +3601,7 @@ void App::drawGame(Gfx &g) {
   if (!prizesOn) g.text(CENTER, 54, "JUST FOR FUN", C_INK, 1, MIDDLE);
   for (int i = 0; i < dropN; i++) {
     const Drop &d = drops[i];
-    Icon ic = d.kind == 0 ? IC_STAR : d.kind == 1 ? IC_ANT : ITEM_ICON[d.item];
+    Icon ic = d.kind == 0 ? IC_STAR : d.kind == 1 ? IC_HORNET : ITEM_ICON[d.item];
     if (d.kind == 2) g.fillCircle(LANE_X[d.lane], (int)d.y, 18, C_WHITE);
     drawIcon(g, ic, LANE_X[d.lane], (int)d.y, 2);
   }

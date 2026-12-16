@@ -1082,3 +1082,21 @@ I['home'] = [
 "..kkkkkkkkkkkk..",
 "................",
 ]
+
+I['hornet']=[  # a giant hornet diving at you, head down: avoid it
+".......k........",
+".......kk.......",
+"......kyyk......",
+".....kkkkkk.....",
+".....kyyyyk.....",
+"....kkkkkkkk....",
+"..swwkyyyyyykws.",
+".swwwkkkkkkwwws.",
+"sww.kyyyyyyk.wws",
+"sw...kyyyyk...ws",
+"......kkkk......",
+".....kykkyk.....",
+".....kyyyyk.....",
+"......kkkk......",
+".....k....k.....",
+"................"]
