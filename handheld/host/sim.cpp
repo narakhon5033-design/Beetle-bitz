@@ -292,6 +292,19 @@ static void press(App &a, HostPlatform &p, uint32_t &ms, uint8_t btn, int frames
   }
 }
 
+// Walks the home menu to item m (main menu, then its sub menu). `open`:
+// the menu is already on screen at its first item. A B press then uses it.
+static void toMenu(App &a, HostPlatform &p, uint32_t &ms, MenuItem m, bool open) {
+  int g, sub;
+  App::menuPath(m, g, sub);
+  if (!open) press(a, p, ms, BTN_A);
+  for (int i = 0; i < g; i++) press(a, p, ms, BTN_A);
+  if (sub >= 0) {
+    press(a, p, ms, BTN_B);
+    for (int i = 0; i < sub; i++) press(a, p, ms, BTN_A);
+  }
+}
+
 static void shot(App &a, const char *name) {
   static HostGfx g;
   a.draw(g);
@@ -317,7 +330,7 @@ static void testLinkBattle() {
   // A: menu -> LINK -> HOST ; B: menu -> LINK -> JOIN
   auto openLink = [&](App &x, HostPlatform &p, bool host) {
     press(x, p, ms, BTN_A);                                  // menu opens on STATUS
-    for (int i = 0; i < M_LINK; i++) press(x, p, ms, BTN_A);  // move to LINK
+    toMenu(x, p, ms, M_LINK, true);
     press(x, p, ms, BTN_B);
     press(x, p, ms, BTN_B);                                  // BATTLE (not TRADE)
     if (!host) press(x, p, ms, BTN_A);
@@ -405,9 +418,7 @@ static void screenshots() {
   shot(a, "06_status_adult");
   press(a, p, ms, BTN_C);
   // training
-  for (int i = 0; i <= M_TRAIN; i++) press(a, p, ms, BTN_A);
-  press(a, p, ms, BTN_B);
-  press(a, p, ms, BTN_A);
+  toMenu(a, p, ms, M_SPEED, false);
   press(a, p, ms, BTN_B);
   for (int i = 0; i < 9; i++) press(a, p, ms, 0);
   shot(a, "09_training");
@@ -417,7 +428,7 @@ static void screenshots() {
   shot(a, "10_training_done");
   press(a, p, ms, BTN_C);
   // arena
-  for (int i = 0; i <= M_ARENA; i++) press(a, p, ms, BTN_A);
+  toMenu(a, p, ms, M_ARENA, false);
   press(a, p, ms, BTN_B);
   shot(a, "11_arena");
   press(a, p, ms, BTN_B);
@@ -469,11 +480,11 @@ static void screenshots() {
   // a dead larva for the encyclopedia
   World &ww = w;
   killBeetle(ww, ww.slot[3], C_MOLD, t);
-  for (int i = 0; i <= M_BOOK; i++) press(a, p, ms, BTN_A);
+  toMenu(a, p, ms, M_BOOK, false);
   press(a, p, ms, BTN_B);
   shot(a, "14_book");
   press(a, p, ms, BTN_C);
-  for (int i = 0; i <= M_TANK; i++) press(a, p, ms, BTN_A);
+  toMenu(a, p, ms, M_TANK, false);
   press(a, p, ms, BTN_B);
   shot(a, "15_tanks");
   // the dead tank shows a grave; A+C together lays it to rest and opens the larva picker
@@ -588,22 +599,27 @@ static void screenshotsNew() {
   press(a, p, ms, 0, (int)(18000 / 33));
   shot(a, "20_larva_digging");
   // ZIP box
-  for (int i = 0; i <= M_ZIP; i++) press(a, p, ms, BTN_A);
+  toMenu(a, p, ms, M_ZIP, false);
   shot(a, "21_menu_zip");
   press(a, p, ms, BTN_B);
   press(a, p, ms, 0, 80);
   shot(a, "21_zip_box");
   CHECK(zipped(w, 1), "menu ZIP boxes the larva");
   press(a, p, ms, BTN_B);
-  press(a, p, ms, BTN_A);
+  toMenu(a, p, ms, M_FEED, true);
   press(a, p, ms, BTN_B);  // FEED while boxed
   CHECK(a.scene == SC_HOME, "can't feed a boxed larva");
   press(a, p, ms, 0, 80);
+  shot(a, "21_menu_grey");
+  CHECK(a.menuGroup() == 2 && a.menuSub() == 0, "a grey item keeps its sub menu open");
+  press(a, p, ms, BTN_C);
+  CHECK(a.menuGroup() == 2 && a.menuSub() == -1, "C goes back to the main menus");
+  press(a, p, ms, BTN_C);
+  CHECK(a.menuGroup() == -1, "C again closes the menu");
   // mini game
-  for (int i = 0; i <= M_PLAY; i++) press(a, p, ms, BTN_A);
-  press(a, p, ms, BTN_B);
+  toMenu(a, p, ms, M_GAME, false);
   shot(a, "22_play");
-  CHECK(a.scene == SC_PLAY, "PLAY menu opens, scene=%d", a.scene);
+  CHECK(a.menuGroup() == 4 && a.menuSub() == 2, "TRAIN menu shows GAME, %d/%d", a.menuGroup(), a.menuSub());
   press(a, p, ms, BTN_B);
   CHECK(a.scene == SC_GAME, "game starts");
   // play: always move under the lowest falling thing that is not an ant
@@ -628,9 +644,7 @@ static void screenshotsNew() {
   press(a, p, ms, BTN_B);
   w.items[IT_TIME] = 2;
   w.items[IT_SKIN] = 1;
-  for (int i = 0; i <= M_PLAY; i++) press(a, p, ms, BTN_A);
-  press(a, p, ms, BTN_B);
-  press(a, p, ms, BTN_A);
+  toMenu(a, p, ms, M_BAG, false);
   press(a, p, ms, BTN_B);
   CHECK(a.scene == SC_BAG, "bag opens, scene=%d", a.scene);
   shot(a, "25_bag");
@@ -654,7 +668,7 @@ static void screenshotsNew() {
   w4.coins = 150;  // enough for the species special (120), not for the ultimates
   for (int i = 0; i < SLOTS; i++) w4.ext2[i].dis = DZ_NONE;
   press(a4, p, ms, BTN_A);
-  for (int i = 0; i < M_SKILL; i++) press(a4, p, ms, BTN_A);
+  toMenu(a4, p, ms, M_SKILL, true);
   shot(a4, "30_menu_ring");
   press(a4, p, ms, BTN_B);
   CHECK(a4.scene == SC_SKILLS, "skills open, scene=%d", a4.scene);
@@ -691,7 +705,7 @@ static void screenshotsNew() {
   press(a4, p, ms, 0, 120);
   shot(a4, "31_hurt");
   press(a4, p, ms, BTN_A);
-  for (int i = 0; i < M_HEAL; i++) press(a4, p, ms, BTN_A);
+  toMenu(a4, p, ms, M_HEAL, true);
   press(a4, p, ms, BTN_B);
   CHECK(w4.slot[1].injury < 60, "HEAL lowers injury: %d", (int)w4.slot[1].injury);
   // element aura on a larva and a fresh egg
@@ -819,7 +833,7 @@ static void testEggsDungeon() {
   ms = 1000;
   a5.begin(ms);
   press(a5, p5, ms, BTN_A);
-  for (int i = 0; i < M_DUNGEON; i++) press(a5, p5, ms, BTN_A);
+  toMenu(a5, p5, ms, M_DUNGEON, true);
   shot(a5, "34_menu_dungeon");
   press(a5, p5, ms, BTN_B);
   CHECK(a5.scene == SC_DUNGEON, "dungeon opens, scene=%d", a5.scene);
@@ -854,7 +868,7 @@ static void testEggsDungeon() {
     }
     for (int i = 0; i < 3; i++) w5.slot[i].injury = 0;  // healed between tries
     press(a5, p5, ms, BTN_A);
-    for (int i = 0; i < M_DUNGEON; i++) press(a5, p5, ms, BTN_A);
+    toMenu(a5, p5, ms, M_DUNGEON, true);
     press(a5, p5, ms, BTN_B);
   }
   CHECK(fights == DUNGEON_TRIES, "three boss fights a day: %d", fights);
@@ -871,7 +885,7 @@ static void testEggsDungeon() {
   w5.slot[3].stage = EMPTY;
   press(a5, p5, ms, BTN_C);
   press(a5, p5, ms, BTN_A);
-  for (int i = 0; i < M_BAG; i++) press(a5, p5, ms, BTN_A);
+  toMenu(a5, p5, ms, M_BAG, true);
   press(a5, p5, ms, BTN_B);
   for (int i = 0; i < IT_COUNT + 1; i++) press(a5, p5, ms, BTN_A);
   shot(a5, "37_bag_eggs");
@@ -961,7 +975,7 @@ static void testStory() {
   uint32_t ms = 1000;
   a5.begin(ms);
   press(a5, p5, ms, BTN_A);
-  for (int i = 0; i < M_STORY; i++) press(a5, p5, ms, BTN_A);
+  toMenu(a5, p5, ms, M_STORY, true);
   shot(a5, "38_menu_story");
   press(a5, p5, ms, BTN_B);
   CHECK(a5.scene == SC_STORY, "story opens, scene=%d", a5.scene);
@@ -990,7 +1004,7 @@ static void testStory() {
   press(a5, p5, ms, BTN_B);
   // the library shows story skills: owned one, and the locked ones with their stages
   press(a5, p5, ms, BTN_A);
-  for (int i = 0; i < M_SKILL; i++) press(a5, p5, ms, BTN_A);
+  toMenu(a5, p5, ms, M_SKILL, true);
   press(a5, p5, ms, BTN_B);
   press(a5, p5, ms, BTN_B);
   for (int i = 0; i < SK_ST0 + 2; i++) press(a5, p5, ms, BTN_A);
@@ -1023,7 +1037,7 @@ static void testStory() {
     int autoWins = 0;
     for (int r = 0; r < REPLAYS_PER_DAY + 1; r++) {
       press(a5, p5, ms, BTN_A);
-      for (int i = 0; i < M_STORY; i++) press(a5, p5, ms, BTN_A);
+      toMenu(a5, p5, ms, M_STORY, true);
       press(a5, p5, ms, BTN_B);            // stage select opens on stage 14 (the next one)
       for (int i = 0; i < 13; i++) press(a5, p5, ms, BTN_A);  // wrap round to stage 13
       press(a5, p5, ms, BTN_B);            // cleared stage: FIGHT / AUTO
@@ -1071,7 +1085,7 @@ static void testStory() {
     uint32_t mb = 1000;
     ab.begin(mb);
     press(ab, pb, mb, BTN_A);
-    for (int i = 0; i < M_STORY; i++) press(ab, pb, mb, BTN_A);
+    toMenu(ab, pb, mb, M_STORY, true);
     press(ab, pb, mb, BTN_B);
     press(ab, pb, mb, BTN_B);
     CHECK(ab.scene == SC_BATTLE, "chapter %d fight, scene=%d", ch + 1, ab.scene);
@@ -1098,7 +1112,7 @@ static void testStory() {
       uint32_t m6 = 1000;
       a6.begin(m6);
       press(a6, p6, m6, BTN_A);
-      for (int i = 0; i < M_STORY; i++) press(a6, p6, m6, BTN_A);
+      toMenu(a6, p6, m6, M_STORY, true);
       press(a6, p6, m6, BTN_B);
       press(a6, p6, m6, BTN_B);
       int st = 0;
@@ -1130,7 +1144,7 @@ static void testStory() {
   press(a7, p7, ms, 0, 10);
   shot(a7, "43_hurt_home");
   press(a7, p7, ms, BTN_A);
-  for (int i = 0; i < M_TANK; i++) press(a7, p7, ms, BTN_A);
+  toMenu(a7, p7, ms, M_TANK, true);
   press(a7, p7, ms, BTN_B);
   shot(a7, "43_hurt_tanks");
 }
@@ -1159,7 +1173,7 @@ static void testTrade() {
   B.begin(ms);
   auto open = [&](App &x, HostPlatform &p, bool host) {
     press(x, p, ms, BTN_A);
-    for (int i = 0; i < M_LINK; i++) press(x, p, ms, BTN_A);
+    toMenu(x, p, ms, M_LINK, true);
     press(x, p, ms, BTN_B);
     press(x, p, ms, BTN_A);  // TRADE
     if (&x == &A) shot(x, "47_link_mode");
@@ -1499,7 +1513,7 @@ static void testKeeper() {
   // setting the clock a year ahead moves only what is shown
   uint32_t simBefore = w.lastSim;
   press(a, p, ms, BTN_A);
-  for (int i = 0; i < M_CLOCK; i++) press(a, p, ms, BTN_A);
+  toMenu(a, p, ms, M_CLOCK, true);
   press(a, p, ms, BTN_B);
   CHECK(a.scene == SC_CLOCK, "clock screen");
   press(a, p, ms, BTN_A);  // next year
@@ -1514,7 +1528,7 @@ static void testKeeper() {
   press(a, p, ms, BTN_A, 1);
   press(a, p, ms, 0, 70);  // let the message go
   press(a, p, ms, BTN_A);
-  for (int i = 0; i < M_SETUP; i++) press(a, p, ms, BTN_A);
+  toMenu(a, p, ms, M_SETUP, true);
   press(a, p, ms, BTN_B);
   CHECK(a.scene == SC_SETUP, "setup opens, scene=%d", a.scene);
   press(a, p, ms, BTN_B);  // brightness 5 -> 1
@@ -1558,7 +1572,7 @@ static void testBosses() {
     uint8_t k = bossKind(p.t);
     seen[k] = true;
     press(a, p, ms, BTN_A);
-    for (int i = 0; i < M_DUNGEON; i++) press(a, p, ms, BTN_A);
+    toMenu(a, p, ms, M_DUNGEON, true);
     press(a, p, ms, BTN_B);
     CHECK(a.scene == SC_DUNGEON, "dungeon opens");
     char nm[40];
@@ -1616,7 +1630,7 @@ static void testScenes() {
   a.begin(ms);
   w.storyDone = 12;  // chapters 1 and 2 reached
   press(a, p, ms, BTN_A);
-  for (int i = 0; i < M_SCENE; i++) press(a, p, ms, BTN_A);
+  toMenu(a, p, ms, M_SCENE, true);
   press(a, p, ms, BTN_B);
   CHECK(a.scene == SC_SCENE, "scene picker, scene=%d", a.scene);
   press(a, p, ms, BTN_A);
@@ -1724,7 +1738,7 @@ static void recordFights(const char *dir) {
     uint32_t ms = 1000;
     a.begin(ms);
     press(a, p, ms, BTN_A);
-    for (int i = 0; i < M_ARENA; i++) press(a, p, ms, BTN_A);
+    toMenu(a, p, ms, M_ARENA, true);
     press(a, p, ms, BTN_B);
     press(a, p, ms, BTN_B);
     int hits = 0, guard = 0;

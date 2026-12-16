@@ -13,3 +13,4 @@ handheld/host/out/
 handheld/host/sim
 handheld/.pio/
 handheld/host/export
+__pycache__/

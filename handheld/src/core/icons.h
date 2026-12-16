@@ -64,6 +64,7 @@ enum Icon : uint8_t {
   IC_SCENE,
   IC_TRADE,
   IC_SETUP, IC_CAKE, IC_GIFT,
+  IC_CARE, IC_ITEMS, IC_BATTLE, IC_HOME,
   IC_COUNT
 };
 

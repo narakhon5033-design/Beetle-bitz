@@ -19,7 +19,8 @@ enum Scene : uint8_t {
 };
 
 enum MenuItem : uint8_t {
-  M_STATUS, M_FEED, M_WATER, M_CLEAN, M_HEAL, M_ZIP, M_PLAY, M_BAG, M_SKILL, M_TRAIN, M_STORY, M_ARENA, M_DUNGEON, M_LINK, M_BOOK, M_TANK, M_SCENE, M_CLOCK, M_SETUP, M_COUNT
+  M_STATUS, M_FEED, M_WATER, M_CLEAN, M_HEAL, M_ZIP, M_PLAY, M_BAG, M_SKILL, M_TRAIN, M_STORY, M_ARENA, M_DUNGEON, M_LINK, M_BOOK, M_TANK, M_SCENE, M_CLOCK, M_SETUP,
+  M_POWER, M_SPEED, M_GAME, M_COUNT
 };
 
 class App {
@@ -35,6 +36,12 @@ class App {
   void notify(uint8_t alerts);
 
   Scene scene = SC_HOME;
+  // The home menu: 8 main menus, most open a row of sub menus.
+  static constexpr int GROUP_N = 8;
+  // where menu item m sits: main menu g, sub menu s (-1 if g has only m)
+  static void menuPath(MenuItem m, int &g, int &s);
+  int8_t menuGroup() const { return menu; }
+  int8_t menuSub() const { return sub; }
   // trade room state, for tests
   uint8_t tradeMyOk() const { return myAcc; }
   uint8_t tradeTheirEmote() const { return theirEmo; }
@@ -44,7 +51,9 @@ class App {
   World &w;
   Platform &p;
   uint32_t ms = 0, lastInput = 0, lastSim = 0, sceneAt = 0;
-  int8_t menu = -1;
+  int8_t menu = -1;  // main menu on screen, -1 = none
+  int8_t sub = -1;   // its sub menu item, -1 = still on the main ring
+  bool menuOk(MenuItem m);  // can be used right now (else shown grey)
   uint8_t sel = 0, page = 0;
   char msg[2][24] = {{0}, {0}};
   uint32_t msgUntil = 0;

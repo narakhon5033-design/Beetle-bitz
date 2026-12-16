@@ -11,10 +11,40 @@ namespace bb {
 
 static const char *const MENU_NAME[M_COUNT] = {"STATUS", "FEED", "WATER", "CLEAN", "HEAL",
                                                "ZIP",    "PLAY", "BAG",   "SKILL", "TRAIN",
-                                               "STORY", "ARENA",  "DUNGEON", "LINK", "BOOK",  "TANK",  "SCENE", "CLOCK", "SETUP"};
+                                               "STORY", "ARENA",  "DUNGEON", "LINK", "BOOK",  "TANK",  "SCENE", "CLOCK", "SETUP",
+                                               "POWER", "SPEED", "GAME"};
 static const Icon MENU_ICON[M_COUNT] = {IC_STATUS, IC_FEED, IC_WATER, IC_CLEAN, IC_HEAL,
                                         IC_ZIP,    IC_PLAY, IC_BAG,   IC_SKILL, IC_TRAIN,
-                                        IC_STORY, IC_ARENA,  IC_DUNGEON, IC_LINK, IC_BOOK,  IC_TANK,  IC_SCENE, IC_CLOCK, IC_SETUP};
+                                        IC_STORY, IC_ARENA,  IC_DUNGEON, IC_LINK, IC_BOOK,  IC_TANK,  IC_SCENE, IC_CLOCK, IC_SETUP,
+                                        IC_POWER, IC_SPEED, IC_GAME};
+// The main menus, in ring order, and what each one opens.
+struct MenuGroup {
+  const char *name;
+  Icon icon;
+  uint8_t n;
+  MenuItem items[5];
+};
+static const MenuGroup GROUPS[App::GROUP_N] = {
+    {"TANK", IC_TANK, 1, {M_TANK}},
+    {"STATUS", IC_STATUS, 1, {M_STATUS}},
+    {"CARE", IC_CARE, 5, {M_FEED, M_WATER, M_CLEAN, M_HEAL, M_ZIP}},
+    {"ITEMS", IC_ITEMS, 2, {M_BAG, M_SKILL}},
+    {"TRAIN", IC_TRAIN, 3, {M_POWER, M_SPEED, M_GAME}},
+    {"BATTLE", IC_BATTLE, 3, {M_STORY, M_DUNGEON, M_ARENA}},
+    {"LINK", IC_LINK, 1, {M_LINK}},
+    {"HOME", IC_HOME, 4, {M_SCENE, M_BOOK, M_CLOCK, M_SETUP}},
+};
+
+void App::menuPath(MenuItem m, int &g, int &s) {
+  g = s = -1;
+  for (int i = 0; i < GROUP_N; i++)
+    for (int j = 0; j < GROUPS[i].n; j++)
+      if (GROUPS[i].items[j] == m) {
+        g = i;
+        s = GROUPS[i].n > 1 ? j : -1;
+        return;
+      }
+}
 static const Icon ITEM_ICON[IT_COUNT] = {IC_IT_FOOD, IC_IT_WATER, IC_IT_VITA, IC_IT_SKIN, IC_IT_TIME};
 static const char *const ITEM_HELP[IT_COUNT] = {"FULL FOOD / NOT HUNGRY", "BEST SOIL / STAMINA +1",
                                                 "ALL STATS UP", "NEW COLOUR", "LARVA AND PUPA GROW FAST"};
@@ -239,13 +269,30 @@ void App::update(uint32_t now, uint8_t pressed) {
         tone(1900, 150);
         break;
       }
-      if (pressed & BTN_A) menu = (menu + 1) % M_COUNT;
+      if (pressed & BTN_A) {
+        if (menu >= 0 && sub >= 0) sub = (sub + 1) % GROUPS[menu].n;
+        else menu = (menu + 1) % GROUP_N;
+      }
       if (pressed & BTN_B) {
         if (menu < 0 && cur().stage == EMPTY) go(SC_NEW);  // empty tank: B picks a larva
         else if (menu < 0) menu = 0;
-        else doMenu((MenuItem)menu);
+        else if (sub < 0 && GROUPS[menu].n > 1) sub = 0;  // into the sub menu
+        else {
+          MenuItem it = GROUPS[menu].items[sub < 0 ? 0 : sub];
+          int8_t m0 = menu, s0 = sub;
+          bool ok = menuOk(it);
+          doMenu(it);
+          // a grey item only says why; the sub menu stays open
+          if (!ok && scene == SC_HOME && s0 >= 0) {
+            menu = m0;
+            sub = s0;
+          }
+        }
       }
-      if ((pressed & BTN_C) && menu >= 0) menu = -1;  // C cancels
+      if ((pressed & BTN_C) && menu >= 0) {  // C goes back one level
+        if (sub >= 0) sub = -1;
+        else menu = -1;
+      }
       break;
 
     case SC_STATUS:
@@ -905,9 +952,10 @@ void App::update(uint32_t now, uint8_t pressed) {
 
 void App::doMenu(MenuItem m) {
   Beetle &b = cur();
-  if (zipped(w, w.active) && (m == M_FEED || m == M_WATER || m == M_CLEAN || m == M_TRAIN)) {
+  if (zipped(w, w.active) && (m == M_FEED || m == M_WATER || m == M_CLEAN || m == M_TRAIN || m == M_POWER || m == M_SPEED)) {
     say("IN ZIP BOX", "TAKE IT OUT FIRST");
     menu = -1;
+    sub = -1;
     return;
   }
   switch (m) {
@@ -976,12 +1024,21 @@ void App::doMenu(MenuItem m) {
         say("CLEANED");
       } else say("NOTHING TO DO");
       break;
+    case M_GAME:
+      startGame();
+      break;
+    case M_POWER:
+    case M_SPEED:
     case M_TRAIN:
       if (b.stage != ADULT) say("ADULTS ONLY");
       else if (b.stamina < 1) say("TOO TIRED", "REST A WHILE");
       else if (b.hunger > 85) say("TOO HUNGRY", "FEED JELLY");
       else if (b.injury >= 60) say("TOO HURT", "LET IT HEAL");
-      else go(SC_TRAIN_PICK);
+      else if (m == M_TRAIN) go(SC_TRAIN_PICK);
+      else {
+        trainStat = m == M_SPEED;
+        startTraining();
+      }
       break;
     case M_ARENA:
     case M_STORY:
@@ -1034,6 +1091,31 @@ void App::doMenu(MenuItem m) {
       break;
   }
   menu = -1;
+  sub = -1;
+}
+
+bool App::menuOk(MenuItem m) {
+  Beetle &b = cur();
+  bool alive = b.stage == LARVA || b.stage == PUPA || b.stage == ADULT;
+  bool boxed = zipped(w, w.active);
+  uint8_t ready[SLOTS];
+  switch (m) {
+    case M_STATUS: return b.stage != EMPTY;
+    case M_FEED: return !boxed && (b.stage == LARVA || b.stage == ADULT);
+    case M_WATER: return !boxed && b.stage == LARVA;
+    case M_CLEAN: return !boxed && alive;
+    case M_HEAL: return alive && b.injury > 0;
+    case M_ZIP: return boxed || alive;
+    case M_SKILL: return b.stage != EMPTY && b.stage != DEAD;
+    case M_TRAIN:
+    case M_POWER:
+    case M_SPEED:
+      return !boxed && b.stage == ADULT && b.stamina >= 1 && b.hunger <= 85 && b.injury < 60;
+    case M_DUNGEON: return readyAdults(w, ready) >= 1;
+    case M_ARENA: return readyAdults(w, ready) >= TEAM;
+    case M_BOOK: return w.bookCount > 0;
+    default: return true;
+  }
 }
 
 void App::startTraining() {
@@ -2667,20 +2749,49 @@ void App::drawHome(Gfx &g) {
   }
   // menu
   if (menu >= 0) {
+    const MenuGroup &G = GROUPS[menu];
     // up in the middle of the sky, clear of the larva and the beetle
-    g.roundRect(40, 62, 160, 46, 12, C_PANEL);
-    drawIcon(g, MENU_ICON[menu], 66, 85, 2);
-    g.text(140, 78, MENU_NAME[menu], C_TEXT, 2, MIDDLE);
-    // every menu as a faint icon round the bottom rim, like a pocket pet:
-    // the one you are on lights up, its neighbours are half lit
-    for (int i = 0; i < M_COUNT; i++) {
-      float ang = (100 + i * (160.0f / (M_COUNT - 1))) * 3.14159f / 180;
-      int x = CENTER - (int)(sinf(ang) * 104), y = CENTER - (int)(cosf(ang) * 104);  // left to right
-      int d = i > menu ? i - menu : menu - i;
-      bool on = d == 0;
-      g.fillCircle(x, y, on ? 12 : 10, on ? C_GOLD : C_PANEL);
-      if (on) drawIcon(g, MENU_ICON[i], x, y, 1);
-      else drawIconFaded(g, MENU_ICON[i], x, y, 1, d == 1 ? 0.45f : 0.72f, C_PANEL);
+    if (sub < 0) {
+      bool ok = false;
+      for (int j = 0; j < G.n; j++) ok |= menuOk(G.items[j]);
+      g.roundRect(40, 62, 160, 46, 12, C_PANEL);
+      if (ok) drawIcon(g, G.icon, 66, 85, 2);
+      else drawIconFaded(g, G.icon, 66, 85, 2, 0.55f, C_PANEL);
+      g.text(140, 78, G.name, ok ? C_TEXT : C_DIM, 2, MIDDLE);
+      if (G.n > 1) {  // dots: how many sub menus wait inside
+        for (int j = 0; j < G.n; j++) g.fillCircle(140 - (G.n - 1) * 4 + j * 8, 100, 2, C_DIM);
+      }
+      // every main menu as a faint icon round the bottom rim, like a pocket pet:
+      // the one you are on lights up, its neighbours are half lit
+      for (int i = 0; i < GROUP_N; i++) {
+        float ang = (112 + i * (136.0f / (GROUP_N - 1))) * 3.14159f / 180;
+        int x = CENTER - (int)(sinf(ang) * 104), y = CENTER - (int)(cosf(ang) * 104);  // left to right
+        int d = i > menu ? i - menu : menu - i;
+        bool on = d == 0;
+        g.fillCircle(x, y, on ? 12 : 10, on ? C_GOLD : C_PANEL);
+        if (on) drawIcon(g, GROUPS[i].icon, x, y, 1);
+        else drawIconFaded(g, GROUPS[i].icon, x, y, 1, d == 1 ? 0.45f : 0.72f, C_PANEL);
+      }
+    } else {
+      MenuItem it = G.items[sub];
+      bool ok = menuOk(it);
+      g.roundRect(40, 62, 160, 46, 12, C_PANEL);
+      if (ok) drawIcon(g, MENU_ICON[it], 66, 85, 2);
+      else drawIconFaded(g, MENU_ICON[it], 66, 85, 2, 0.55f, C_PANEL);
+      g.text(140, 74, MENU_NAME[it], ok ? C_TEXT : C_DIM, 2, MIDDLE);
+      g.text(140, 96, G.name, C_GOLD, 1, MIDDLE);  // the main menu it sits in
+      // the sub menus on the rim, centred at the bottom; greyed when not usable now
+      float step = 24.0f, a0 = 180 - step * (G.n - 1) / 2;
+      for (int j = 0; j < G.n; j++) {
+        float ang = (a0 + j * step) * 3.14159f / 180;
+        int x = CENTER - (int)(sinf(ang) * 104), y = CENTER - (int)(cosf(ang) * 104);
+        bool on = j == sub, can = menuOk(G.items[j]);
+        int d = j > sub ? j - sub : sub - j;
+        g.fillCircle(x, y, on ? 12 : 10, on ? (can ? C_GOLD : C_DIM) : C_PANEL);
+        float fade = on ? (can ? 0 : 0.45f) : (can ? (d == 1 ? 0.45f : 0.72f) : 0.85f);
+        if (fade == 0) drawIcon(g, MENU_ICON[G.items[j]], x, y, 1);
+        else drawIconFaded(g, MENU_ICON[G.items[j]], x, y, 1, fade, on ? C_DIM : C_PANEL);
+      }
     }
   }
 }
