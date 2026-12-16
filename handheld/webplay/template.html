@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Beetle Bitz</title>
+<meta name="claude:search" content="A pocket beetle-raising game played on a round pixel screen with three buttons. Pick a larva, feed it and keep its soil right until it becomes a rhinoceros or stag beetle, then train it and fight side-on battles on a log. Looks like a green handheld virtual pet toy.">
+<style>
+  html, body { margin: 0; height: 100%; background: #ece8de; font-family: system-ui, sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .device { position: relative; width: min(92vw, 420px); aspect-ratio: 600 / 740; background: #2e5e3e;
+    border-radius: 38% 38% 30% 30% / 31% 31% 24% 24%; box-shadow: 0 18px 36px rgba(80,70,50,.35), inset 0 0 0 6px #48825a; }
+  .brand { position: absolute; top: 5.5%; width: 100%; text-align: center; color: #c8e6be; font-weight: 800;
+    letter-spacing: .08em; font-size: min(5vw, 22px); }
+  .bezel { position: absolute; left: 14%; top: 12%; width: 72%; aspect-ratio: 1; border-radius: 50%; background: #121214;
+    display: flex; align-items: center; justify-content: center; }
+  canvas { width: 92%; height: 92%; border-radius: 50%; image-rendering: pixelated; image-rendering: crisp-edges; }
+  .btns { position: absolute; left: 0; right: 0; top: 74%; display: flex; justify-content: center; gap: 9%; }
+  .btn { width: 17%; aspect-ratio: 1; border-radius: 50%; border: none; background: #dcd2bc; color: #3a3328;
+    font-weight: 800; font-size: min(5vw, 22px); box-shadow: 0 6px 0 #1e4029; touch-action: none; }
+  .btn.b { background: #e8b43c; margin-top: 3%; }
+  .btn:active, .btn.down { transform: translateY(5px); box-shadow: 0 1px 0 #1e4029; }
+  .bar { margin-top: 18px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .bar button { border: none; border-radius: 999px; padding: 9px 14px; background: #fff; color: #3a3328; font-size: 14px;
+    box-shadow: 0 2px 6px rgba(0,0,0,.12); }
+  .hint { margin-top: 10px; color: #6e6455; font-size: 13px; text-align: center; max-width: 420px; padding: 0 12px; }
+</style>
+</head>
+<body>
+<div class="device">
+  <div class="brand">BEETLE BITZ</div>
+  <div class="bezel"><canvas id="lcd" width="240" height="240"></canvas></div>
+  <div class="btns">
+    <button class="btn" data-b="1">A</button>
+    <button class="btn b" data-b="2">B</button>
+    <button class="btn" data-b="4">C</button>
+  </div>
+</div>
+<div class="bar">
+  <button id="shakeBtn">เขย่า 🫨</button>
+  <button id="ffBtn">เร่งเวลา +6 ชม. ⏩</button>
+  <button id="soundBtn">เสียง 🔊</button>
+</div>
+<div class="hint">A = เลือก · B = ตกลง · C = ยกเลิก · ด้วงตาย: กด A+C พร้อมกันเพื่อเริ่มตัวใหม่ · มินิเกม (เมนู PLAY): A ซ้าย · B กลาง · C ขวา<br>ตอนสู้ทำตามโจทย์ให้ทัน: เขย่า (กดปุ่ม เขย่า หรือเขย่ามือถือ) · กดรัวๆ · กดตามลำดับ · เป่ายิงฉุบ A ค้อน B กระดาษ C กรรไกร · เกมบันทึกในเครื่องนี้อัตโนมัติ<br>สู้กับเพื่อน: เปิดเกมนี้ 2 แท็บในเครื่องเดียวกัน แล้วเลือก LINK</div>
+<script>
+const WASM_B64 = "__WASM__";
+(async () => {
+  const bytes = Uint8Array.from(atob(WASM_B64), c => c.charCodeAt(0));
+  let mem, ex;
+  const KEY = 'beetle-bitz-save';
+  const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+                  set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+  let offset = Number(store.get(KEY + '-ff') || 0);
+  let vol = 3;
+  let audio = null, soundOn = store.get(KEY + '-snd') !== '0';
+  const chan = 'BroadcastChannel' in self ? new BroadcastChannel('beetle-bitz-link') : null;
+  const env = {
+    js_now: () => Date.now() / 1000 - new Date().getTimezoneOffset() * 60 + offset,
+    js_beep: (f, ms) => {
+      if (!soundOn) return;
+      try {
+        audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+        const o = audio.createOscillator(), g = audio.createGain();
+        o.type = 'square'; o.frequency.value = f; g.gain.value = [0, 0.012, 0.025, 0.04][vol];
+        o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + ms / 1000);
+      } catch (e) {}
+    },
+    js_settings: (b, v) => {
+      vol = Math.max(0, Math.min(3, v));
+      const c = document.getElementById('lcd');
+      if (c) c.style.filter = 'brightness(' + [0.3, 0.45, 0.6, 0.75, 0.88, 1][Math.max(0, Math.min(5, b))] + ')';
+    },
+    js_random: () => (Math.random() * 4294967296) >>> 0,
+    js_save: (p, n) => {
+      const a = new Uint8Array(mem.buffer, p, n);
+      let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(a[i]);
+      store.set(KEY, btoa(s));
+    },
+    js_link_write: (p, n) => { if (chan) chan.postMessage(Array.from(new Uint8Array(mem.buffer, p, n))); },
+    _ZdlPv: () => {}, __main_argc_argv: () => 0,
+  };
+  const wasi = new Proxy({}, { get: () => () => 0 });
+  const { instance } = await WebAssembly.instantiate(bytes, { env, wasi_snapshot_preview1: wasi });
+  ex = instance.exports; mem = ex.memory;
+  if (ex._initialize) ex._initialize();
+  let loaded = 0;
+  const saved = store.get(KEY);
+  if (saved) {
+    const raw = atob(saved);
+    if (raw.length <= ex.world_size()) {  // a shorter, older save is upgraded by the game
+      const a = new Uint8Array(mem.buffer, ex.world_ptr(), raw.length);
+      for (let i = 0; i < raw.length; i++) a[i] = raw.charCodeAt(i);
+      loaded = raw.length;
+    }
+  }
+  const t0 = performance.now();
+  ex.start(loaded, 0);
+  if (chan) chan.onmessage = e => {
+    const d = e.data, p = ex.inbox_ptr(), a = new Uint8Array(mem.buffer, p, 64);
+    for (let i = 0; i < d.length; i += 64) {
+      const part = d.slice(i, i + 64); a.set(part); ex.link_push(p, part.length);
+    }
+  };
+  // input
+  let pressed = 0;
+  document.querySelectorAll('.btn').forEach(b => {
+    const bit = Number(b.dataset.b);
+    b.addEventListener('pointerdown', e => { e.preventDefault(); pressed |= bit; b.classList.add('down'); });
+    const up = () => b.classList.remove('down');
+    b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up);
+  });
+  addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    if (k === 'a' || k === 'arrowleft') pressed |= 1;
+    if (k === 's' || k === 'enter' || k === ' ' || k === 'arrowdown') pressed |= 2;
+    if (k === 'd' || k === 'escape' || k === 'arrowright') pressed |= 4;
+  });
+  // shaking the phone charges battle power
+  let motionOn = false;
+  const onMotion = e => {
+    const a = e.accelerationIncludingGravity || e.acceleration; if (!a) return;
+    const m = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
+    if (m > 18) ex.shake(1);
+  };
+  const enableMotion = async () => {
+    if (motionOn) return;
+    try {
+      if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) {
+        if (await DeviceMotionEvent.requestPermission() !== 'granted') return;
+      }
+      addEventListener('devicemotion', onMotion); motionOn = true;
+    } catch (e) {}
+  };
+  document.addEventListener('pointerdown', enableMotion, { once: true });
+  document.getElementById('shakeBtn').addEventListener('pointerdown', () => { ex.shake(3); enableMotion(); });
+  document.getElementById('ffBtn').onclick = () => { offset += 6 * 3600; store.set(KEY + '-ff', offset); };
+  const sb = document.getElementById('soundBtn');
+  const showSnd = () => sb.textContent = soundOn ? 'เสียง 🔊' : 'เสียง 🔇';
+  showSnd(); sb.onclick = () => { soundOn = !soundOn; store.set(KEY + '-snd', soundOn ? '1' : '0'); showSnd(); };
+  // render loop, ~30 fps like the device
+  const ctx = document.getElementById('lcd').getContext('2d');
+  const img = ctx.createImageData(240, 240), px = img.data;
+  let last = 0;
+  const loop = now => {
+    requestAnimationFrame(loop);
+    if (now - last < 33) return; last = now;
+    ex.frame(Math.floor(now - t0), pressed); pressed = 0;
+    const fb = new Uint16Array(mem.buffer, ex.frame_ptr(), 240 * 240);
+    for (let i = 0, j = 0; i < fb.length; i++, j += 4) {
+      const c = fb[i];
+      px[j] = ((c >> 11) & 31) * 255 / 31; px[j + 1] = ((c >> 5) & 63) * 255 / 63; px[j + 2] = (c & 31) * 255 / 31; px[j + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  };
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
