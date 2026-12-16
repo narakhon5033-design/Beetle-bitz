@@ -3027,20 +3027,44 @@ static void fightPose(FightStyle st, bool landed, float t, Pose &a, Pose &d, boo
   }
 }
 
+// The arena: a big round slab of sawn oak seen from a little above, with
+// growth rings, a pale sapwood rim, bark round the side and its thickness
+// showing in front. `top` is where the fighters' feet stand.
 static void drawLog(Gfx &g, int top, uint16_t ground = rgb565(0x5a, 0x7a, 0x3c), bool gold = false) {
-  const uint16_t bark = gold ? rgb565(0x9a, 0x6a, 0x1c) : rgb565(0x7a, 0x4a, 0x26),
-                 barkHi = gold ? rgb565(0xe8, 0xc0, 0x40) : rgb565(0x9c, 0x66, 0x38),
-                 barkLo = gold ? rgb565(0x6a, 0x44, 0x10) : rgb565(0x55, 0x32, 0x18);
-  g.fillRect(0, top + 30, SCREEN, SCREEN - top - 30, ground);
-  g.fillRect(0, top, SCREEN, 30, bark);
-  g.fillRect(0, top, SCREEN, 3, barkHi);
-  g.fillRect(0, top + 26, SCREEN, 4, barkLo);
-  // bark grain
-  static const uint8_t gx[] = {8, 40, 72, 100, 131, 160, 190, 222};
-  for (int i = 0; i < 8; i++) {
-    int y = top + 8 + (i * 7) % 15;
-    g.fillRect(gx[i], y, 18 + (i * 5) % 14, 2, barkLo);
+  const int cx = CENTER, cy = top + 10, rx = 116, ry = 30, thick = 20;
+  g.fillRect(0, cy - 8, SCREEN, SCREEN - cy + 8, ground);
+  g.fillEllipse(cx + 6, cy + thick + 8, rx - 4, ry - 4, shade(ground, 0.7f));  // its shadow on the ground
+  const uint16_t bark = gold ? rgb565(0x7a, 0x52, 0x12) : rgb565(0x4e, 0x34, 0x1e),
+                 barkDk = gold ? rgb565(0x5a, 0x3a, 0x0a) : rgb565(0x34, 0x22, 0x12),
+                 sap = gold ? rgb565(0xf6, 0xd8, 0x70) : rgb565(0xe8, 0xcc, 0x98),
+                 ringA = gold ? rgb565(0xe8, 0xb8, 0x40) : rgb565(0xd2, 0xa4, 0x68),
+                 ringB = gold ? rgb565(0xd4, 0x9c, 0x2c) : rgb565(0xbe, 0x8c, 0x52),
+                 crack = gold ? rgb565(0x8a, 0x5a, 0x12) : rgb565(0x7a, 0x52, 0x2c);
+  // the side: bark, with the front half showing its thickness
+  g.fillEllipse(cx, cy + thick, rx, ry, barkDk);
+  g.fillRect(cx - rx, cy, rx * 2 + 1, thick, bark);
+  for (int i = 0; i < 26; i++) {  // grooves in the bark, closer together towards the edges
+    float a = -1.45f + i * (2.9f / 25);
+    int x = cx + (int)(sinf(a) * rx);
+    int y0 = cy + (int)(cosf(a) * ry * 0.98f), y1 = cy + thick + (int)(cosf(a) * ry);
+    g.line(x, y0, x, y1, 1, i & 1 ? barkDk : shade(bark, 1.25f));
   }
+  // the sawn face: bark rim, pale sapwood, then the rings round an off-centre heart
+  g.fillEllipse(cx, cy, rx, ry, bark);
+  g.fillEllipse(cx, cy, rx - 4, ry - 2, sap);
+  const int N = 11;
+  for (int k = 0; k < N; k++) {
+    float f = 1 - (k + 1) / (float)(N + 1);
+    int ox = (int)(-10 * (1 - f)), oy = (int)(-3 * (1 - f));
+    g.fillEllipse(cx + ox, cy + oy, (int)((rx - 12) * f), (int)((ry - 5) * f), k & 1 ? ringB : ringA);
+  }
+  g.fillEllipse(cx - 10, cy - 3, 4, 2, crack);  // the pith
+  // a few drying cracks running out from the heart
+  g.line(cx - 10, cy - 3, cx + 46, cy + 12, 1, crack);
+  g.line(cx - 10, cy - 3, cx - 70, cy + 6, 1, crack);
+  g.line(cx - 10, cy - 3, cx + 20, cy - 22, 1, crack);
+  // light catching the near edge of the face
+  g.line(cx - 70, cy + ry - 6, cx + 70, cy + ry - 6, 1, shade(sap, 1.1f));
 }
 
 // The five story chapters each have their own place to fight in.
