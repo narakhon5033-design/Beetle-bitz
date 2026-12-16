@@ -45,6 +45,7 @@ class App {
   // tests: land (or miss) the next skill-slider press; presses landed so far
   void testSlide(bool ok) { slidePress(ok, 0); }
   uint8_t slideStack() const { return slideHits; }
+  uint8_t slidePresses() const { return slideN; }
   uint8_t myStack() const { return stk[mySide]; }
   // trade room state, for tests
   uint8_t tradeMyOk() const { return myAcc; }

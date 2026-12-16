@@ -1408,7 +1408,7 @@ void App::updateBattle(uint8_t pressed) {
           }
           break;
         case CH_SLIDE:
-          if (btn != 255) {
+          if (btn == 1) {  // only B stops the marker
             float d = fabsf(slidePos() - zoneC);
             slidePress(d <= zoneW / 2, d);
           } else if (el >= CHARGE_MS) {

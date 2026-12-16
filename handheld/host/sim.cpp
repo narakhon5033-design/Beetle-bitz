@@ -439,6 +439,9 @@ static void screenshots() {
   shot(a, "12_skill_pick");
   press(a, p, ms, BTN_B, 12);
   shot(a, "12_skill_slide");
+  press(a, p, ms, BTN_A, 2);
+  press(a, p, ms, BTN_C, 2);
+  CHECK(a.slidePresses() == 0, "only B stops the skill slider, %d", a.slidePresses());
   // three presses stack power: red, yellow, purple
   a.testSlide(true);
   press(a, p, ms, 0, 10);
