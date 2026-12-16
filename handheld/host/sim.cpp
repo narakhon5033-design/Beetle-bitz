@@ -439,6 +439,19 @@ static void screenshots() {
   shot(a, "12_skill_pick");
   press(a, p, ms, BTN_B, 12);
   shot(a, "12_skill_slide");
+  // three presses stack power: red, yellow, purple
+  a.testSlide(true);
+  press(a, p, ms, 0, 10);
+  shot(a, "12_slide_hit1");
+  a.testSlide(true);
+  press(a, p, ms, 0, 10);
+  shot(a, "12_slide_hit2");
+  CHECK(a.slideStack() == 2, "two presses landed, %d", a.slideStack());
+  a.testSlide(true);
+  press(a, p, ms, 0, 2);
+  shot(a, "12_slide_hit3");
+  CHECK(a.myStack() == 3, "three hits stack to 3, %d", a.myStack());
+  press(a, p, ms, 0, 60);
   // the four challenges
   a.forceChallenge(0);  // SHAKE
   for (int i = 0; i < 8; i++) {
@@ -1410,6 +1423,29 @@ static void testRedEye() {
 
 // Element skills: 2x on a weak element; fire may burn (10 HP a round for 3
 // rounds), thunder may stun (skip a move), water may make the rival dizzy.
+static void testStackDamage() {
+  // a base hit, then 1, 2 and 3 landed slider presses: x0.5, x2, x3
+  int dmg[4];
+  for (int st = 0; st < 4; st++) {
+    Battle b;
+    memset(&b, 0, sizeof(b));
+    battleStart(b, 77);
+    for (int s = 0; s < 2; s++)
+      for (int j = 0; j < TEAM; j++) {
+        Fighter &f = b.t[s][j];
+        f.species = 0, f.maxHp = f.hp = 900, f.atk = 30, f.def = 20, f.spd = s ? 10 : 30, f.defMult = 1;
+        f.el = EARTH;
+        f.slot = -1;
+      }
+    battleRound(b, S_TACKLE, S_GUARD, 60, 0, (uint8_t)st, 0);
+    dmg[st] = 900 - b.t[1][0].hp;
+  }
+  printf("stacked damage: base %d, 1 hit %d, 2 hits %d, 3 hits %d\n", dmg[0], dmg[1], dmg[2], dmg[3]);
+  CHECK(dmg[1] * 2 >= dmg[0] - 1 && dmg[1] * 2 <= dmg[0] + 1, "1 hit does half");
+  CHECK(dmg[2] >= dmg[0] * 2 - 1 && dmg[2] <= dmg[0] * 2 + 1, "2 hits do double");
+  CHECK(dmg[3] >= dmg[0] * 3 - 1 && dmg[3] <= dmg[0] * 3 + 1, "3 hits do triple");
+}
+
 static void testElementEffects() {
   CHECK(elMult(FIRE, WIND) == 2.0f && elMult(WATER, FIRE) == 2.0f && elMult(LIGHT, DARK) == 2.0f,
         "a weak element takes double from element skills");
@@ -1781,6 +1817,7 @@ int main(int argc, char **argv) {
   testRoam();
   testRedEye();
   testElementEffects();
+  testStackDamage();
   testKeeper();
   testBosses();
   testTrade();

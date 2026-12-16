@@ -43,6 +43,9 @@ struct HitEvent {
   bool effective;   // element advantage
 };
 
+// Damage for 1, 2 or 3 landed slider presses: half, double, triple.
+constexpr float STACK_MULT[4] = {1.0f, 0.5f, 2.0f, 3.0f};
+
 struct Battle {
   Fighter t[2][TEAM];
   uint8_t act[2];
@@ -52,6 +55,8 @@ struct Battle {
   uint8_t evN;
   int8_t winner;    // -1 ongoing, 0 or 1
   uint8_t pw[2];    // shake power this round, 0..100 (+0..30% damage)
+  // skill slider: how many of its 3 presses landed (0 = no slider, plain damage)
+  uint8_t stack[2];
 };
 
 Fighter fighterFromBeetle(const Beetle &b, int8_t slot, uint8_t el = 0);
@@ -78,7 +83,9 @@ float reelSpeed(const Fighter &f);
 constexpr float SHAKE_BONUS = 0.30f;
 // Runs one round with both sides' picks and shake power (0..100).
 // Fills b.ev and may set b.winner.
-void battleRound(Battle &b, Symbol pick0, Symbol pick1, uint8_t power0 = 0, uint8_t power1 = 0);
+// stack0/1: slider presses landed (0 = plain damage), see STACK_MULT
+void battleRound(Battle &b, Symbol pick0, Symbol pick1, uint8_t power0 = 0, uint8_t power1 = 0,
+                 uint8_t stack0 = 0, uint8_t stack1 = 0);
 uint32_t battleRand(Battle &b);
 
 }  // namespace bb

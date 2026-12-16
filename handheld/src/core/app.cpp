@@ -1201,6 +1201,7 @@ void App::nextBattleRound() {
   for (int i = 0; i < seqN; i++) seq[i] = (uint8_t)(p.random32() % 3);
   myQ = 0;
   power[0] = power[1] = 0;
+  stk[0] = stk[1] = 0;
   havePick[0] = havePick[1] = false;
   bt.evN = 0;
   evShown = 0;
@@ -1229,7 +1230,8 @@ void App::endChallenge(bool ok) {
 // Timing zone and slide speed by skill tier (1..4): the stronger the skill,
 // the smaller the zone and the faster it slides.
 static const float TIER_ZONE[6] = {0, 0.32f, 0.23f, 0.15f, 0.09f, 0.07f};
-static const float TIER_SPEED[6] = {0, 0.9f, 1.25f, 1.7f, 2.3f, 2.7f};
+// a little slower than before: the slider now asks for three presses
+static const float TIER_SPEED[6] = {0, 0.72f, 1.0f, 1.36f, 1.84f, 2.16f};
 static const uint8_t DEFAULT_EQUIP[4] = {SK_RAM, SK_ELEM1, SK_SPECIAL, SK_ELEM2};
 
 // Picture for each skill in the library.
@@ -1273,6 +1275,7 @@ void App::submitPick() {
       lastPickRound = bt.round + 1;
       lastPickSym = (Symbol)(RPS_BASE + hand[mySide]);
       lastPickPow = 0;
+      lastPickStk = 0;
       uint8_t d[2] = {(uint8_t)lastPickSym, 0};
       linkSend(PK_PICK, (uint8_t)lastPickRound, d, 2);
     }
@@ -1290,14 +1293,38 @@ void App::submitPick() {
     pick[opp] = symFor(ok, q);
     if (ok && p.random32() % 3 == 0) pick[opp] = q >= 85 ? S_ELEM2 : S_ELEM1;  // the CPU uses its element too
     power[opp] = ok ? q : 0;
+    stk[opp] = ok ? (q >= 85 ? 3 : q >= 65 ? 2 : 1) : 0;  // the CPU stacks presses too
     havePick[opp] = true;
   } else {
     lastPickRound = bt.round + 1;
     lastPickSym = pick[mySide];
     lastPickPow = power[mySide];
-    uint8_t d[2] = {(uint8_t)lastPickSym, lastPickPow};
-    linkSend(PK_PICK, (uint8_t)lastPickRound, d, 2);
+    lastPickStk = stk[mySide];
+    uint8_t d[3] = {(uint8_t)lastPickSym, lastPickPow, lastPickStk};
+    linkSend(PK_PICK, (uint8_t)lastPickRound, d, 3);
   }
+}
+
+void App::slidePress(bool ok, float d) {
+  slideN++;
+  if (ok) {
+    slideMask |= (uint8_t)(1 << (slideN - 1));
+    slideHits++;
+    slideQ += (uint16_t)(100 - d / (zoneW / 2) * 40);  // closer to the middle hits harder
+    tone(1300 + 300 * slideHits, 60);
+  } else {
+    tone(300, 80);
+  }
+  slideFlashAt = ms;
+  if (slideN >= SLIDE_PRESSES) {
+    endChallenge(slideHits > 0);
+    myQ = slideHits ? (uint8_t)(slideQ / slideHits) : 0;
+    stk[mySide] = slideHits;
+    return;
+  }
+  // next press: a new zone and the marker starts again
+  zoneC = zoneW / 2 + (p.random32() % 1000) / 1000.0f * (1 - zoneW);
+  chalAt = ms;
 }
 
 void App::updateBattle(uint8_t pressed) {
@@ -1318,6 +1345,8 @@ void App::updateBattle(uint8_t pressed) {
     bool ok = SKILLS[skill].sym == S_GUARD || (int)(p.random32() % 100) < okPc;
     endChallenge(ok);
     myQ = ok ? (uint8_t)(55 + p.random32() % 40) : 0;
+    static const uint8_t AUTO_STK[4] = {1, 2, 2, 3};
+    stk[mySide] = ok && SKILLS[skill].sym != S_GUARD ? AUTO_STK[p.random32() % 4] : 0;
     return;
   }
   if (inChal && inSkill) {
@@ -1328,6 +1357,10 @@ void App::updateBattle(uint8_t pressed) {
       inSkill = false;
       skill = eq[skillSel] % SK_COUNT;
       chalAt = ms;  // the clock starts now
+      stk[mySide] = 0;
+      slideN = slideHits = slideMask = 0;
+      slideQ = 0;
+      slideFlashAt = 0;
       shakeBase = p.shakeCount();
       const SkillDef &sd = SKILLS[skill];
       if (sd.sym == S_GUARD) {  // guarding always works: no press needed
@@ -1377,9 +1410,9 @@ void App::updateBattle(uint8_t pressed) {
         case CH_SLIDE:
           if (btn != 255) {
             float d = fabsf(slidePos() - zoneC);
-            bool ok = d <= zoneW / 2;
-            endChallenge(ok);
-            if (ok) myQ = (uint8_t)(100 - d / (zoneW / 2) * 40);  // closer to the middle hits harder
+            slidePress(d <= zoneW / 2, d);
+          } else if (el >= CHARGE_MS) {
+            slidePress(false, 1);  // too slow counts as a missed press
           }
           break;
         case CH_RPS:
@@ -1392,7 +1425,7 @@ void App::updateBattle(uint8_t pressed) {
         default:
           break;
       }
-      if (chalRes == 0 && chal != CH_RPS && el >= CHARGE_MS) endChallenge(false);  // too slow
+      if (chalRes == 0 && chal != CH_RPS && chal != CH_SLIDE && el >= CHARGE_MS) endChallenge(false);  // too slow
     } else if (ms - resAt >= (chal == CH_RPS ? 200 : RESULT_MS)) {
       submitPick();
     }
@@ -1410,15 +1443,15 @@ void App::updateBattle(uint8_t pressed) {
   if (havePick[0] && havePick[1] && bt.evN == 0 && evShown == 0) {
     actBefore[0] = bt.act[0];
     actBefore[1] = bt.act[1];
-    battleRound(bt, pick[0], pick[1], power[0], power[1]);
+    battleRound(bt, pick[0], pick[1], power[0], power[1], stk[0], stk[1]);
     evAt = ms - EVENT_MS + 250;  // first cut-scene starts almost at once
     if (bt.evN == 0) evShown = 1;  // nothing happened (both guarded)
   }
   if (!(havePick[0] && havePick[1])) {
     // waiting for the other device: resend our pick now and then
     if (linked && ms - lastTx > 250) {
-      uint8_t d[2] = {(uint8_t)lastPickSym, lastPickPow};
-      linkSend(PK_PICK, (uint8_t)lastPickRound, d, 2);
+      uint8_t d[3] = {(uint8_t)lastPickSym, lastPickPow, lastPickStk};
+      linkSend(PK_PICK, (uint8_t)lastPickRound, d, 3);
     }
     if (linked && ms - lastRx > 15000) {
       resultText = 3;
@@ -1765,7 +1798,7 @@ void App::onPacket(uint8_t type, uint8_t round, const uint8_t *data, uint8_t n) 
       theirEmoAt = ms;
       tone(1300, 60);
     }
-  } else if (type == PK_PICK && n == 2 && scene == SC_BATTLE) {
+  } else if (type == PK_PICK && (n == 2 || n == 3) && scene == SC_BATTLE) {
     uint8_t want = (uint8_t)(bt.round + 1);
     if (round == want && !havePick[1 - mySide] && data[0] >= RPS_BASE && data[0] < RPS_BASE + 3) {
       hand[1 - mySide] = (uint8_t)(data[0] - RPS_BASE);  // their rock / paper / scissors
@@ -1773,11 +1806,12 @@ void App::onPacket(uint8_t type, uint8_t round, const uint8_t *data, uint8_t n) 
     } else if (round == want && !havePick[1 - mySide] && data[0] < S_COUNT) {
       pick[1 - mySide] = (Symbol)data[0];
       power[1 - mySide] = data[1] > 100 ? 100 : data[1];
+      stk[1 - mySide] = n == 3 ? data[2] & 3 : 0;
       havePick[1 - mySide] = true;
     } else if (round == (uint8_t)lastPickRound && lastPickRound > 0) {
       // the other side may still be waiting for our pick for this round
-      uint8_t d[2] = {(uint8_t)lastPickSym, lastPickPow};
-      linkSend(PK_PICK, (uint8_t)lastPickRound, d, 2);
+      uint8_t d[3] = {(uint8_t)lastPickSym, lastPickPow, lastPickStk};
+      linkSend(PK_PICK, (uint8_t)lastPickRound, d, 3);
     }
   }
 }
@@ -3308,15 +3342,30 @@ void App::drawBattle(Gfx &g) {
     g.text(CENTER, 166, nm, C_GOLD, 1, MIDDLE);
     int bx = 40, bw = 160, by = 182;
     g.fillRect(bx, by, bw, 14, C_BG);
-    g.fillRect(bx + (int)((zoneC - zoneW / 2) * bw), by, (int)(zoneW * bw), 14, C_GOLD);
+    // the zone shows how much power is stacked: none, then red, yellow, purple
+    static const uint16_t STK_COL[4] = {C_GREEN, C_RED, C_GOLD, rgb565(0xa8, 0x55, 0xf0)};
+    uint16_t zc = STK_COL[slideHits & 3];
+    g.fillRect(bx + (int)((zoneC - zoneW / 2) * bw), by, (int)(zoneW * bw), 14, zc);
     g.fillRect(bx + (int)(zoneC * bw) - 1, by, 2, 14, rgb565(0xff, 0xf0, 0xa0));
+    bool flash = ms - slideFlashAt < 220 && slideFlashAt;
     float pos = chalRes ? 0 : slidePos();
-    if (!chalRes) g.fillRect(bx + (int)(pos * bw) - 2, by - 4, 4, 22, C_WHITE);
+    if (!chalRes && !flash) g.fillRect(bx + (int)(pos * bw) - 2, by - 4, 4, 22, C_WHITE);
+    // one dot per press: lit in its stack colour when it landed
+    for (int i = 0; i < SLIDE_PRESSES; i++) {
+      int x = CENTER - 16 + i * 16;
+      int got = 0;
+      for (int k = 0; k <= i; k++) got += (slideMask >> k) & 1;
+      if (i >= slideN) g.fillCircle(x, 204, 3, C_BG);
+      else if (slideMask & (1 << i)) g.fillCircle(x, 204, 4, STK_COL[got]);
+      else g.fillCircle(x, 204, 3, C_DIM);
+    }
     float left = chalRes ? 0 : 1 - (float)(ms - chalAt) / CHARGE_MS;
     g.bar(44, 212, 152, 4, left, left < 0.34f ? C_RED : C_GOLD, C_BG);
     if (chalRes) {
-      g.roundRect(CENTER - 40, 60, 80, 24, 8, chalRes == 1 ? C_GREEN : C_RED);
-      g.text(CENTER, 64, chalRes == 1 ? "HIT!" : "MISS!", C_WHITE, 2, MIDDLE);
+      static const char *const RES[4] = {"MISS!", "WEAK x0.5", "HIT x2!", "HIT x3!"};
+      int h = chalRes == 1 ? stk[mySide] & 3 : 0;
+      g.roundRect(CENTER - 62, 60, 124, 24, 8, chalRes == 1 ? STK_COL[h] : C_RED);
+      g.text(CENTER, 64, RES[h], h == 2 ? C_BLACK : C_WHITE, 2, MIDDLE);
     }
     return;
   }

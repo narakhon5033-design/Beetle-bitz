@@ -42,6 +42,10 @@ class App {
   static void menuPath(MenuItem m, int &g, int &s);
   int8_t menuGroup() const { return menu; }
   int8_t menuSub() const { return sub; }
+  // tests: land (or miss) the next skill-slider press; presses landed so far
+  void testSlide(bool ok) { slidePress(ok, 0); }
+  uint8_t slideStack() const { return slideHits; }
+  uint8_t myStack() const { return stk[mySide]; }
   // trade room state, for tests
   uint8_t tradeMyOk() const { return myAcc; }
   uint8_t tradeTheirEmote() const { return theirEmo; }
@@ -103,6 +107,15 @@ class App {
   uint8_t skillSel = 0, skill = 0;  // card picked (0..3) and its SkillId
   uint8_t skSlot = 0;               // SKILL menu: which equipped slot is being changed
   float zoneC = 0.5f, zoneW = 0.25f, slideSpd = 1.0f;
+  // The skill slider gives 3 presses; each one that lands stacks power
+  // (1 = half, 2 = double, 3 = triple damage) and recolours the zone.
+  static constexpr int SLIDE_PRESSES = 3;
+  uint8_t slideN = 0, slideHits = 0, slideMask = 0;  // presses made, landed, which ones landed
+  uint16_t slideQ = 0;                                // summed quality of the landed presses
+  uint32_t slideFlashAt = 0;
+  uint8_t stk[2] = {0, 0};                            // presses landed this round, each side
+  uint8_t lastPickStk = 0;
+  void slidePress(bool ok, float d);
   float slidePos() const;
   Challenge chal = CH_SHAKE;
   bool inChal = false;

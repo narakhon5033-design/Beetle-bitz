@@ -147,6 +147,7 @@ void battleStart(Battle &b, uint32_t seed) {
   b.round = 0;
   b.evN = 0;
   b.winner = -1;
+  b.stack[0] = b.stack[1] = 0;
 }
 
 void makeReel(const Fighter &f, Symbol out[REEL]) {
@@ -192,6 +193,7 @@ static void hit(Battle &b, int side, Symbol s, int power, bool pierce, float sca
   if (!alive(d)) return;
   bool eff;
   scale *= 1.0f + SHAKE_BONUS * (b.pw[side] > 100 ? 100 : b.pw[side]) / 100.0f;
+  scale *= STACK_MULT[b.stack[side] & 3];
   int dmg = (int)(calcDamage(b, a, d, power, pierce, eff, s == S_ELEM1 || s == S_ELEM2) * scale + 0.5f);
   if (dmg < 1) dmg = 1;
   d.hp -= dmg;
@@ -338,10 +340,12 @@ static void advance(Battle &b) {
       if (b.act[s] >= TEAM) b.act[s] = TEAM - 1;
 }
 
-void battleRound(Battle &b, Symbol p0, Symbol p1, uint8_t pw0, uint8_t pw1) {
+void battleRound(Battle &b, Symbol p0, Symbol p1, uint8_t pw0, uint8_t pw1, uint8_t st0, uint8_t st1) {
   b.evN = 0;
   b.pw[0] = pw0;
   b.pw[1] = pw1;
+  b.stack[0] = st0 & 3;
+  b.stack[1] = st1 & 3;
   if (b.winner >= 0) return;
   b.round++;
   Fighter &f0 = cur(b, 0);
